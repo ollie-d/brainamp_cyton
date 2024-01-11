@@ -40,6 +40,7 @@ def loadxdf(fname, synthetic = False, load_aux = False, dejitter = True):
     eeg = None;
     mrk = None;
     aux = None
+    use_mrks = True
     for stream in streams:
         stream_type = stream['info']['type'][0]
         if stream_type.lower() == 'markers':
@@ -48,9 +49,12 @@ def loadxdf(fname, synthetic = False, load_aux = False, dejitter = True):
             eeg = stream
         if load_aux and stream_type.lower() == 'aux':
             aux = stream
-    if (eeg == None) or (mrk == None):
-        print('ERROR, EEG AND MARKER STREAM NOT FOUND!')
+    if eeg is None:
+        print('ERROR, EEG STREAM NOT FOUND!')
         return
+    if mrk is None:
+        print('Warning: no marker stream found.')
+        use_mrks = False
         
     # Create channel structure from stream info
     channel = {}
@@ -63,16 +67,12 @@ def loadxdf(fname, synthetic = False, load_aux = False, dejitter = True):
         for i in range(int(eeg['info']['channel_count'][0])):
             channel[f'{i}'] = i
 
-            
-    # Let's also create time structures
-    eeg_time = eeg['time_stamps']
-    mrk_time = mrk['time_stamps']
-    
     # Populate EEG with data
     EEG['eeg_data'] = eeg['time_series']
     EEG['eeg_time'] = eeg['time_stamps']
-    EEG['event_data'] = mrk['time_series']
-    EEG['event_time'] = mrk['time_stamps']
+    if use_mrks:
+        EEG['event_data'] = mrk['time_series']
+        EEG['event_time'] = mrk['time_stamps']
     EEG['channels'] = channel
     EEG['fs'] = int(eeg['info']['nominal_srate'][0])
     EEG['fs_i'] = int(eeg['info']['nominal_srate'][0]) # Note: This is a constant

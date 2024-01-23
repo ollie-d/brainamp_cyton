@@ -74,8 +74,8 @@ def loadxdf(fname, synthetic = False, load_aux = False, dejitter = True):
         EEG['event_data'] = mrk['time_series']
         EEG['event_time'] = mrk['time_stamps']
     EEG['channels'] = channel
-    EEG['fs'] = int(eeg['info']['nominal_srate'][0])
-    EEG['fs_i'] = int(eeg['info']['nominal_srate'][0]) # Note: This is a constant
+    EEG['fs'] = int(float(eeg['info']['nominal_srate'][0]))
+    EEG['fs_i'] = int(float(eeg['info']['nominal_srate'][0])) # Note: This is a constant
 
     if load_aux:
         EEG['aux_data'] = aux['time_series']

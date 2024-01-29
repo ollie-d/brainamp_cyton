@@ -43,6 +43,10 @@ def loadxdf(fname, synthetic = False, load_aux = False, dejitter = True):
     use_mrks = True
     for stream in streams:
         stream_type = stream['info']['type'][0]
+        if stream_type is None:
+            # Temp: treat this as aux
+            stream_type = 'AUX'
+            print('Warning: stream_type is None; setting as AUX')
         if stream_type.lower() == 'markers':
             mrk = stream
         if stream_type.lower() == 'eeg':

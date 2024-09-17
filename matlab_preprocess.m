@@ -24,6 +24,9 @@ for i = 1:length(all_files)
     end
 
     % Perform re-referencing (to T5) and exporting for each subject
+    % Note: all of my labels call this T5 but really it was T6 and the
+    % channel labeled T6 is T6. I plan on fixing this in the future, but
+    % wanted to mention it in case anybody analyzes the data.
     red_end_ix = 1;
     if contains(file_name, '_red')
         % Only keep first 8 channels + photosensor1 ; does not need re-referencing

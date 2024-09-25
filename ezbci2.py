@@ -247,11 +247,17 @@ def epoch(EEG, epoch_s, epoch_e, event):
     
     return ERP
 
-def bl_correct(ERP, bl_s, bl_e, ignore='aux'):
-    ignore_ = None
-    if ignore == 'aux':
-        # Implement this later
-        ignore_ = ['Aux1', 'Aux2', 'Aux3', 'Aux4', 'Aux5', 'Aux5', 'PhotoOld', 'PhotoNew', 'Aux8']
+def bl_correct(ERP, bl_s, bl_e, ignore=None):
+    ignored_indices = []
+    if ignore != None:
+        if type(ignore) != list:
+            ignore = list(ignore)
+        for channel in ignore:
+            channel_ix = ERP['channels'][channel]
+            ignored_indices.append(channel_ix)
+        indices_to_use = [x for x in range(ERP['bin_data'].shape[-1]) if x not in ignored_indices]
+    else:
+        indices_to_use = [x for x in range(ERP['bin_data'].shape[-1])]
         
     # baseline correct non-ignored channel indices
     blc = copy.deepcopy(ERP['bin_data'])
@@ -259,7 +265,7 @@ def bl_correct(ERP, bl_s, bl_e, ignore='aux'):
     e = np.where(ERP['bin_times'] == bl_e)[0][0]
 
     # TODO: Make this efficient when you have more time
-    for ch in range(blc.shape[-1]):
+    for ch in indices_to_use:
         for ep in range(blc.shape[0]):
             blc[ep, :, ch] -= np.mean(blc[ep, s:e, ch])
     

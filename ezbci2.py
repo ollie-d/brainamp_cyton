@@ -261,13 +261,14 @@ def bl_correct(ERP, bl_s, bl_e, ignore=None):
         
     # baseline correct non-ignored channel indices
     blc = copy.deepcopy(ERP['bin_data'])
-    s = np.where(ERP['bin_times'] == bl_s)[0][0]
-    e = np.where(ERP['bin_times'] == bl_e)[0][0]
+    times = ERP['bin_times']
+    num_epochs, num_timepoints, num_channels = ERP['bin_data'].shape
+    baseline_ix = np.where((times >= bl_s) & (times <= bl_e))[0]
 
     # TODO: Make this efficient when you have more time
     for ch in indices_to_use:
-        for ep in range(blc.shape[0]):
-            blc[ep, :, ch] -= np.mean(blc[ep, s:e, ch])
+        for ep in range(num_epochs):
+            blc[ep, :, ch] -= np.mean(blc[ep, baseline_ix, ch])
     
     ERP_ = copy.deepcopy(ERP)
     ERP_['bin_data'] = copy.deepcopy(blc)

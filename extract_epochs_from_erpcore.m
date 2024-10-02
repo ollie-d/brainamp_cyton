@@ -3,11 +3,12 @@
 % and process it for my needs.
 
 %% Initialization
+clear all;
 eeglab;
 
 % Get the parent DIR
 file_desired = '_shifted_ds_reref_ucbip_hpfilt_ica_corr_cbip_elist_bins_epoch_interp_ar';
-task = 'P300';
+task = 'ERN';
 PARENT_DIR = ['C:/ERP_CORE_DATA/' task '/'];
 OUTPUT_DIR = 'C:/Users/H8801/EEG_data/ERPCORE_Processed_Epochs/';
 

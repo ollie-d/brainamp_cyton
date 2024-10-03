@@ -8,6 +8,7 @@ import copy
 import pickle
 from scipy import stats
 from meegkit.detrend import detrend as meeg_detrend #https://nbara.github.io/python-meegkit/auto_examples/example_detrend.html
+from PIL import Image
 
 def extract_condition(ERP, event):
     # Extract only the data containing the event as an exact match
@@ -192,3 +193,141 @@ def compute_point_by_point_std(erp_data, _times, bl_s, bl_e, win_s, win_e):
     ret['baseline_sd'] = np.mean(bl_sds)
     ret['window_sd'] = np.mean(win_sds)
     return ret
+
+def crop_erp_image_for_poster(filename):
+    img = Image.open(filename)
+    box = (630, 15, 4755, 1965)
+    cropped_img = img.crop(box)
+    cropped_img.save(filename) # overwrite
+
+def even_odd_split(array, axis):
+    even_ixs = [x for x in range(0,array.shape[axis],2)]
+    odd_ixs  = [x for x in range(1,array.shape[axis],2)]
+    
+    return array.take(indices=even_ixs, axis=axis), array.take(indices=odd_ixs, axis=axis)
+
+def plot_labeled_hline(
+    y_value, 
+    label_x_pos, 
+    color, 
+    linestyle, 
+    upper_text='', 
+    lower_text='', 
+    font_size=12, 
+    y_spacer=0.05,
+    x_min=0.02, 
+    x_max=0.98, 
+):
+    plt.axhline(y=y_value, xmin=x_min, xmax=x_max, color=color, linestyle=linestyle)
+    
+    # Upper label
+    plt.text(x=label_x_pos, y=y_value+y_spacer, s=upper_text, color=color, ha='center', va='bottom', fontsize=font_size)
+    
+    # Lower label
+    plt.text(x=label_x_pos, y=y_value-y_spacer, s=lower_text, color=color, ha='center', va='top', fontsize=font_size)
+    
+
+def ba_plot_analysis(method_A, method_B, times, _window_s, _window_e, color='black', figure_h=7, upper_limit=None, lower_limit=None, cutoff=0.0):
+    # Let's do a B&A plot analysis
+    # We need (according to Giavarina)
+    # Method A Data (units) | Method B Data (units) | mean(A+B)/2 (units) | A-B (units) | (A - B) / Mean (%)
+    win_ixs = np.where((times >= _window_s) & (times <= _window_e))[0]
+    A = np.mean(method_A[:, win_ixs], 1)
+    B = np.mean(method_B[:, win_ixs], 1)
+    assert(A.shape == B.shape)
+
+    '''
+    smallest_value = min(np.min(A), np.min(B))
+
+    A += np.abs(smallest_value) + 1
+    B += np.abs(smallest_value) + 1
+
+    A = np.log10(A)
+    B = np.log10(B)
+    '''
+
+    mean = (A+B)/2
+    diff = A - B
+    if cutoff <= 0.0:
+        diff_no_extrema = diff
+    else:
+        extreme_cutoff = int(round(len(diff)*cutoff))
+        diff_no_extrema = np.sort(diff)[extreme_cutoff:-extreme_cutoff]
+    #print(extreme_cutoff)
+    #print(diff_no_extrema.shape)
+    #x2=123*x99
+    #ratio = diff / mean
+
+    if lower_limit is None:
+        lower_limit = np.percentile(diff_no_extrema, 2.5)
+    med_of_diff = np.percentile(diff, 50)
+    if upper_limit is None:
+        upper_limit = np.percentile(diff_no_extrema, 97.5)
+
+    y = diff
+    x = mean
+
+    # Compute the amount of data within the 95% interval and outside of it
+    y_within_ixs = np.where((y > lower_limit) & (y < upper_limit))[0]
+    y_outside_ixs = np.array([i for i in range(len(y)) if i not in y_within_ixs])
+    assert(y_outside_ixs.shape[0] + y_within_ixs.shape[0] == y.shape[0])
+
+    data_color = color
+
+    fig, ax = plt.subplots(nrows=1, ncols=1, figsize=(figure_h, figure_h), dpi=300)
+    ax.spines['right'].set_color('none')
+    ax.spines['top'].set_color('none')
+
+    # Plot the actual data
+    # B3 is 70% opacity
+    plt.scatter(x[y_within_ixs], y[y_within_ixs], c='#FFFFFF00', edgecolors=f'{data_color}', marker='o')
+    plt.scatter(x[y_outside_ixs], y[y_outside_ixs], c="gray", marker='x')
+
+    #plt.plot(x[y_within_ixs], y[y_within_ixs], 'bo', alpha=0.3)
+    #plt.plot(x[y_outside_ixs], y[y_outside_ixs], 'rx', alpha=0.5)
+    #plt.plot(x, y, 'ko', alpha=0.3)
+
+    # Plot the major hlines with labels 
+    '''
+    plt.hlines(
+        [med_of_diff, lower_limit, upper_limit, 0],
+        xmin=min(x),
+        xmax=max(x),
+        colors=['k', 'r', 'r', 'k'],
+        linestyles=['solid', 'dashed', 'dashed', 'dotted']
+    );
+    '''
+
+    plot_labeled_hline(med_of_diff, .85*max(x), '#000000', '--', upper_text='Median', lower_text=f'{med_of_diff:.2f}')
+    #plot_labeled_hline(0, .85*max(x), color='#00000099', linestyle='dotted')
+    plot_labeled_hline(upper_limit, .85*max(x), '#000000', '--', upper_text='97.5$^{th}$%', lower_text=f'{upper_limit:.2f}')
+    plot_labeled_hline(lower_limit, .85*max(x), '#000000', '--', upper_text='2.5$^{th}$%', lower_text=f'{lower_limit:.2f}')
+
+
+    plt.xlabel('Average of BrainAmp and Cyton ($\mu$V)');
+    plt.ylabel('BrainAmp $-$ Cyton ($\mu$V)');
+    
+    num_points_total = len(y)
+    num_points_within_95 = len(y_within_ixs)
+    percent_within_95_CI = 100*(num_points_within_95/num_points_total)
+    print(f"Percentage of points within limits: {percent_within_95_CI:0.2f}%")
+    print(f"Bias (closer to 0 is better): {med_of_diff:0.2f} uV")
+    #print(f"Shapiro-Wilk statistic (closer to 1 means more normal): {shapiro_stat:0.2f}")
+
+
+
+    # Compute various normalcy tests
+    shapiro_stat = stats.shapiro(diff).pvalue
+    ks_stat = stats.kstest(diff, stats.norm.cdf).pvalue
+    dagostino_stat = stats.normaltest(diff).pvalue
+    if shapiro_stat < 0.05 and ks_stat < 0.05 and dagostino_stat < 0.05:
+        print(f"Data are not normal:\n  - Shapiro-Wilkinson (p < {shapiro_stat})\n  - D'Agostino-Pearson (p < {dagostino_stat})\n  - Kolmogorov-Smirnov (p < {ks_stat})")
+    
+    ret = {
+        'shapiro_pvalue': shapiro_stat,
+        'ks_pvalue': ks_stat,
+        'dagostino_pvalue': dagostino_stat,
+        'percent_within_95_CI': percent_within_95_CI,
+        'counts': f'total={num_points_total},within95={num_points_within_95}'
+    }
+    return ret, lower_limit, upper_limit

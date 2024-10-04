@@ -68,7 +68,7 @@ end
 chans = {EEG.chanlocs.labels};
 times = EEG.times;
 save([OUTPUT_DIR '___chanlocs.mat'], "chans")
-save([OUTPUT_DIR '___times.mat'], "times")
+save([OUTPUT_DIR task '_times.mat'], "times")
 
 
 

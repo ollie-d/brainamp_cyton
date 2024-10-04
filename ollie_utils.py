@@ -172,7 +172,7 @@ def epoch_bl_svt(EEG, epoch_s, epoch_e, bl_s, bl_e, window_s, window_e, event, r
     ERP['drop_rate'] = drop_rate
     return ERP
 
-def compute_point_by_point_std(erp_data, _times, bl_s, bl_e, win_s, win_e):
+def compute_point_by_point_std(erp_data, _times, bl_s, bl_e, win_s, win_e, return_mean=True):
     ret = {}
     
     baseline_ixs = np.where((_times >= bl_s) & (_times <= bl_e))[0]
@@ -191,8 +191,12 @@ def compute_point_by_point_std(erp_data, _times, bl_s, bl_e, win_s, win_e):
     assert(len(win_sds) == len(window_ixs))
     
     # Return the mean across the point-by-point stds
-    ret['baseline_sd'] = np.mean(bl_sds)
-    ret['window_sd'] = np.mean(win_sds)
+    if return_mean:
+        ret['baseline_sd'] = np.mean(bl_sds)
+        ret['window_sd'] = np.mean(win_sds)
+    else:
+        ret['baseline_sd'] = bl_sds
+        ret['window_sd'] = win_sds
     return ret
 
 def crop_erp_image_for_poster(filename):

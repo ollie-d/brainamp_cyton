@@ -9,6 +9,7 @@ import pickle
 from scipy import stats
 from meegkit.detrend import detrend as meeg_detrend #https://nbara.github.io/python-meegkit/auto_examples/example_detrend.html
 from PIL import Image
+from matplotlib.ticker import FormatStrFormatter
 
 def extract_condition(ERP, event):
     # Extract only the data containing the event as an exact match
@@ -227,7 +228,7 @@ def plot_labeled_hline(
     plt.text(x=label_x_pos, y=y_value-y_spacer, s=lower_text, color=color, ha='center', va='top', fontsize=font_size)
     
 
-def ba_plot_analysis(method_A, method_B, times, _window_s, _window_e, color='black', figure_h=7, upper_limit=None, lower_limit=None, cutoff=0.0):
+def ba_plot_analysis(method_A, method_B, times, _window_s, _window_e, color='black', figure_h=7, upper_limit=None, lower_limit=None, cutoff=0.0, use_ratio=False):
     # Let's do a B&A plot analysis
     # We need (according to Giavarina)
     # Method A Data (units) | Method B Data (units) | mean(A+B)/2 (units) | A-B (units) | (A - B) / Mean (%)
@@ -236,16 +237,6 @@ def ba_plot_analysis(method_A, method_B, times, _window_s, _window_e, color='bla
     B = np.mean(method_B[:, win_ixs], 1)
     assert(A.shape == B.shape)
 
-    '''
-    smallest_value = min(np.min(A), np.min(B))
-
-    A += np.abs(smallest_value) + 1
-    B += np.abs(smallest_value) + 1
-
-    A = np.log10(A)
-    B = np.log10(B)
-    '''
-
     mean = (A+B)/2
     diff = A - B
     if cutoff <= 0.0:
@@ -253,10 +244,8 @@ def ba_plot_analysis(method_A, method_B, times, _window_s, _window_e, color='bla
     else:
         extreme_cutoff = int(round(len(diff)*cutoff))
         diff_no_extrema = np.sort(diff)[extreme_cutoff:-extreme_cutoff]
-    #print(extreme_cutoff)
-    #print(diff_no_extrema.shape)
-    #x2=123*x99
-    #ratio = diff / mean
+    
+    ratio = diff / mean
 
     if lower_limit is None:
         lower_limit = np.percentile(diff_no_extrema, 2.5)
@@ -264,8 +253,10 @@ def ba_plot_analysis(method_A, method_B, times, _window_s, _window_e, color='bla
     if upper_limit is None:
         upper_limit = np.percentile(diff_no_extrema, 97.5)
 
-    y = diff
     x = mean
+    y = diff
+    if use_ratio:
+        y = ratio
 
     # Compute the amount of data within the 95% interval and outside of it
     y_within_ixs = np.where((y > lower_limit) & (y < upper_limit))[0]
@@ -331,3 +322,51 @@ def ba_plot_analysis(method_A, method_B, times, _window_s, _window_e, color='bla
         'counts': f'total={num_points_total},within95={num_points_within_95}'
     }
     return ret, lower_limit, upper_limit
+
+def initialize_nice_plot(times, y_min, y_max, fig_w, fig_h):
+    fig, ax = plt.subplots(nrows=1, ncols=1, figsize=(fig_w, fig_h), dpi=300)
+    plt.ylim([y_min, y_max])
+    ax.spines['left'].set_position('zero')
+    ax.spines['bottom'].set_position('zero')
+    ax.spines['right'].set_color('none')
+    ax.spines['top'].set_color('none')
+    ax.set_facecolor('white')
+
+    plt.tick_params(axis='both', which='major', labelsize=12, width=1, length=8, direction='inout')
+    plt.gca().xaxis.set_major_formatter(FormatStrFormatter('%1f'))
+    plt.gca().yaxis.set_major_formatter(FormatStrFormatter('%1f'))
+
+    # Plot 0 data just to initialize the line
+    plt.plot(times, np.zeros_like(times), c='#FFFFFF00', linestyle=None)
+
+    # Create the y-label at the final tick mark
+    y_label = '$\mu$V'
+    x_label = 'ms'
+
+    # Get current x and y tick labels
+    x_ticks = plt.xticks()[0]
+    y_ticks = plt.yticks()[0]
+
+    x_ticks = [f"{x:.0f}" for x in np.nditer(x_ticks)]
+    y_ticks = [f"{x:.0f}" for x in np.nditer(y_ticks)]
+
+    # Modify the final tick labels
+    x_ticks[-2] = f'{x_ticks[-2]} {x_label}'
+    y_ticks[-2] = f'{y_ticks[-2]} {y_label}'
+
+    # Set modified tick labels
+    plt.xticks(ticks=plt.xticks()[0][1:-1], labels=x_ticks[1:-1])
+    plt.yticks(ticks=plt.yticks()[0][1:-1], labels=y_ticks[1:-1])
+
+    ax2 = ax.secondary_xaxis("bottom")
+    ax2.tick_params(axis='both', which='major', labelsize=12, width=1, length=8, direction='inout')
+    ax2.set_xticks(ticks=ax.get_xticks(), labels=x_ticks[1:-1])
+
+    #x_ticks = ['' for x in np.nditer(x_ticks)]
+    plt.xticks(ticks=plt.xticks()[0], labels=['' for x in range(len(plt.xticks()[0]))])
+
+    # Save x and y lim for diff plot
+    xlim = ax.get_xlim()
+    ylim = ax.get_ylim()
+    
+    return fig, ax

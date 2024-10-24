@@ -162,6 +162,13 @@ def write_pickle(data, filename):
         pickle.dump(data, file)
 
 
+def read_pickle(filename):
+    ret_data = None
+    with open(filename, 'rb') as data: 
+        ret_data = pickle.load(data)
+    return ret_data
+
+
 def epoch_bl_svt(EEG, epoch_s, epoch_e, bl_s, bl_e, window_s, window_e, event, remove_incor_trials, use_photosensor=True):
     if use_photosensor:
         ERP = epoch_with_average_photosensor_delay(EEG, epoch_s, epoch_e, event, 'Photo_BV', remove_incor_trials)
@@ -374,3 +381,21 @@ def initialize_nice_plot(times, y_min, y_max, fig_w, fig_h):
     ylim = ax.get_ylim()
     
     return fig, ax
+
+def epoch_single_channel(EEG_stream, marker_stream, channel, event, epoch_len_sec):
+    sampling_rate = float(EEG_stream['info']['nominal_srate'][0])
+    dt_sec = 1.0/sampling_rate
+    event_ix = np.where(marker_stream['time_series'] == str(event))[0][0]
+    
+    # This is the time of the event
+    event_time = marker_stream['time_stamps'][event_ix]
+    
+    # Find all time-points within a dt_sec from the event time
+    potential_ixs = np.isclose(EEG_stream['time_stamps'], event_time, atol=dt_sec)
+    
+    # Index all of the true values (should be between 1-3) and pick the first one
+    eeg_onset_ix = np.where(potential_ixs)[0][0]
+    
+    # Extract data from this onset to epoch_len_sec
+    num_samples = int(round(epoch_len_sec / dt_sec))
+    return EEG_stream['time_series'][eeg_onset_ix:eeg_onset_ix+num_samples, int(channel)]

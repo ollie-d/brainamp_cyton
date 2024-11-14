@@ -399,3 +399,45 @@ def epoch_single_channel(EEG_stream, marker_stream, channel, event, epoch_len_se
     # Extract data from this onset to epoch_len_sec
     num_samples = int(round(epoch_len_sec / dt_sec))
     return EEG_stream['time_series'][eeg_onset_ix:eeg_onset_ix+num_samples, int(channel)]
+
+def sin_wave(frequency, timepoints, amplitude=1, phase=0):
+    # Note: timepoints should be in seconds
+    return amplitude * np.sin((2*np.pi * frequency * timepoints) + phase)
+
+def cos_wave(frequency, timepoints, amplitude=1, phase=0):
+    # Note: timepoints should be in seconds
+    return amplitude * np.cos((2*np.pi * frequency * timepoints) + phase)
+
+def morlet_stdev(frequency, num_cycles=6):
+    return num_cycles / (2*np.pi*frequency)
+
+def gaussian_window(timepoints, stdev, amplitude=1):
+    return amplitude * np.exp(-np.power(timepoints, 2) / (2*np.power(stdev, 2)))
+
+def morlet_wavelet(frequency, timepoints, num_cycles=6, amplitude=1, phase=0):
+    _wave = cos_wave(frequency, timepoints, amplitude, phase)
+    _stdev = morlet_stdev(frequency, num_cycles)
+    _window = gaussian_window(timepoints, _stdev, amplitude)
+    return  _wave * _window
+
+def complex_morlet_wavelet(times, freq, sigma):
+    return np.exp(2*1j*np.pi*freq*times) * np.exp(-times**2/(2*sigma**2))
+
+def fwhm_morlet_wavelet(times, freq, h):
+    # h is in sec
+    return np.exp(2*1j*np.pi*freq*times) * np.exp(-4*np.log(2)*times**2/h**2)
+
+def create_zero_centered_time(num_samples, fs):
+    boundary = (num_samples / fs) / 2
+    return np.linspace(-boundary, boundary, num_samples)
+
+def compute_psd(data_signal, sampling_rate, segment_len_sec=4, max_freq=65):
+    nperseg = int(np.round(sampling_rate * segment_len_sec))
+    
+    f, pxx = signal.welch(data_signal, sampling_rate, nperseg=nperseg)
+    
+    ixs = np.where(f <= max_freq)[0]
+    f = f[ixs]
+    pxx = pxx[ixs]
+    
+    return pxx, f 

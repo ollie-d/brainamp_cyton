@@ -116,6 +116,7 @@ def drop_incorrect_trials(EEG, remove_double_responses=True):
         df = df[~df['repeating_R']]
 
     #-- Detect incorrect trials
+    # Note: this won't drop trials in ERN since that uses the R_valid_incorrect pattern!
     pattern = r'R_incorrect\w+'
     df['incorrect'] = df['events'].str.contains(pattern)
 
@@ -169,13 +170,13 @@ def read_pickle(filename):
     return ret_data
 
 
-def epoch_bl_svt(EEG, epoch_s, epoch_e, bl_s, bl_e, window_s, window_e, event, remove_incor_trials, use_photosensor=True):
+def epoch_bl_svt(EEG, epoch_s, epoch_e, bl_s, bl_e, window_s, window_e, event, remove_incor_trials, use_photosensor=True, svt_thresh=100):
     if use_photosensor:
         ERP = epoch_with_average_photosensor_delay(EEG, epoch_s, epoch_e, event, 'Photo_BV', remove_incor_trials)
     else:
         ERP  = ez2.epoch(EEG, epoch_s, epoch_e, event)
     ERP = ez2.bl_correct(ERP, bl_s, bl_e, ignore=['Photo_Cyton_Raw', 'Photo_BV'])
-    drop_rate,  bad_trials  = svt(ERP,  window_s, window_e, threshold=100)
+    drop_rate,  bad_trials  = svt(ERP,  window_s, window_e, threshold=svt_thresh)
     ERP['drop_rate'] = drop_rate
     return ERP
 

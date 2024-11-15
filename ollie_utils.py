@@ -102,18 +102,15 @@ def drop_incorrect_trials(EEG, remove_double_responses=True):
         #-- Detect double response trials
         # This pattern finds two consecutive 'R_' events
         pattern = r'R_\w+, R_\w+'
-
-        # Create a column with concatenated events to detect the pattern
         df['concat'] = df['events'] + ', ' + df['events'].shift(-1)
-
-        # Detect repeating R_ events using regex
         df['repeating_R'] = df['concat'].str.contains(pattern)
 
-        # Replace NaNs in repeated_R column with False
-        df['repeating_R'] = df['repeating_R'].fillna(False)
+        # Edit the last entry in the two NaNified columns
+        # Note: the concat value is just blank rather than NaN now -- might not be desirable, but fine for my uses
+        df.loc[df.index.stop-1, ['concat', 'repeating_R']] = ['', False]
 
-        # Drop these rows
-        df = df[~df['repeating_R']]
+        # Drop any double response rows
+        df = df[df['repeating_R'] != True]
 
     #-- Detect incorrect trials
     # Note: this won't drop trials in ERN since that uses the R_valid_incorrect pattern!
@@ -135,7 +132,7 @@ def drop_incorrect_trials(EEG, remove_double_responses=True):
 
     return EEG
     
-def epoch_with_average_photosensor_delay(EEG_, epoch_s, epoch_e, event, channel, drop_incor_resp=True, verbose=True):
+def epoch_with_average_photosensor_delay(EEG_, epoch_s, epoch_e, event, channel, drop_incor_resp=True, verbose=False):
     # This uses the average approach -- per-epoch approach defined in ezbci2
     photo_chan_ix = EEG_['channels'][channel]
     EEG = copy.deepcopy(EEG_)

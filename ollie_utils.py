@@ -62,12 +62,20 @@ def svt(ERP, window_s, window_e, threshold=100):
 
 
 # Detrend each epoch
-def detrend_epoch(ERP):
+def detrend_epoch(_ERP, inplace=False):
+    if inplace:
+        ERP = _ERP
+    else:
+        ERP = copy.deepcopy(_ERP)
+    
     num_epochs, num_timepoints, num_channels = ERP['bin_data'].shape
     
     for epoch_ix in range(num_epochs):
         for chan_ix in range(num_channels):
             ERP['bin_data'][epoch_ix, :, chan_ix] = signal.detrend(ERP['bin_data'][epoch_ix, :, chan_ix])
+    
+    if not inplace:
+        return ERP
 
             
 def detrend_epoch_with_baseline(ERP, bl_s, bl_e):

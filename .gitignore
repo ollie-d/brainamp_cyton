@@ -1,4 +1,2 @@
-data/from_openbci_gui/
-data/git_ignored_data/
-./ipynb_checkpoints
-./__pycache__
+ipynb_checkpoints
+__pycache__

@@ -312,8 +312,8 @@ def ba_plot_analysis(method_A, method_B, times, _window_s, _window_e, color='bla
     plot_labeled_hline(lower_limit, .85*max(x), '#000000', '--', upper_text='2.5$^{th}$%', lower_text=f'{lower_limit:.2f}')
 
 
-    plt.xlabel('Average of BrainAmp and Cyton ($\mu$V)');
-    plt.ylabel('BrainAmp $-$ Cyton ($\mu$V)');
+    plt.xlabel(r'Average of BrainAmp and Cyton ($\mu$V)');
+    plt.ylabel(r'BrainAmp $-$ Cyton ($\mu$V)');
     
     num_points_total = len(y)
     num_points_within_95 = len(y_within_ixs)
@@ -357,8 +357,8 @@ def initialize_nice_plot(times, y_min, y_max, fig_w, fig_h):
     plt.plot(times, np.zeros_like(times), c='#FFFFFF00', linestyle=None)
 
     # Create the y-label at the final tick mark
-    y_label = '$\mu$V'
-    x_label = 'ms'
+    y_label = r'$\mu$V'
+    x_label = r'ms'
 
     # Get current x and y tick labels
     x_ticks = plt.xticks()[0]
@@ -447,3 +447,11 @@ def compute_psd(data_signal, sampling_rate, segment_len_sec=4, max_freq=65):
     pxx = pxx[ixs]
     
     return pxx, f 
+
+def rmse(recorded_signal, ideal_signal):
+    # Note: units are preserved so this is still in uV
+    return np.sqrt(np.mean((recorded_signal - ideal_signal) ** 2))
+
+def mae(recorded_signal, ideal_signal):
+    # Mean absolute error -- better I believe, to capture oscillatory activity centered at 0
+    return np.mean(np.abs(recorded_signal - ideal_signal))

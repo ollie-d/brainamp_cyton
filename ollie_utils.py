@@ -4,6 +4,7 @@ import ezbci as ez
 import ezbci2 as ez2
 from scipy import signal
 import pandas as pd
+import os
 import copy
 import pickle
 from scipy import stats
@@ -438,7 +439,11 @@ def create_zero_centered_time(num_samples, fs):
     return np.linspace(-boundary, boundary, num_samples)
 
 def compute_psd(data_signal, sampling_rate, segment_len_sec=4, max_freq=65):
+    # Works on 1D data, could be modified to work on 2D, but my analysis is 1D
     nperseg = int(np.round(sampling_rate * segment_len_sec))
+
+    # Make sure nperseg doesn't exceed maximum signal length
+    nperseg = min(len(data_signal), nperseg)
     
     f, pxx = signal.welch(data_signal, sampling_rate, nperseg=nperseg)
     
@@ -455,3 +460,41 @@ def rmse(recorded_signal, ideal_signal):
 def mae(recorded_signal, ideal_signal):
     # Mean absolute error -- better I believe, to capture oscillatory activity centered at 0
     return np.mean(np.abs(recorded_signal - ideal_signal))
+
+def textbox(xmin, xmax, ymin, ymax, text_y, text):
+    plt.vlines([xmin], ymin=ymin, ymax=ymax, color='black', linestyle=(0, (1, 1)), linewidth=1)
+    plt.vlines([xmax], ymin=ymin, ymax=ymax, color='black', linestyle=(0, (1, 1)), linewidth=1)
+    plt.hlines([ymax], xmin=xmin, xmax=xmax, color='black', linestyle=(0, (1, 1)), linewidth=1)
+    plt.text((xmin+xmax)/2, text_y, text, horizontalalignment='center', verticalalignment='center')
+
+def load_erps(in_dir, task, channel, trial_type, detrend_type=False):
+    # Locate all valid files
+    if detrend_type == False:
+        files = [filename for filename in os.listdir(in_dir) if (f'_{task}_{channel}_{trial_type}' in filename) and ('detrended' not in filename)]
+    elif detrend_type:
+        files = [filename for filename in os.listdir(in_dir) if (f'_{task}_{channel}_{trial_type}_detrended' in filename)]
+
+    # Load in each of the erps per subject into two unique lists per-condition
+    # Note: we will keep track of which trial is contributed by which subject below
+    erps = []
+    sids = []
+    for file in files:
+        sids.append(file[0:5])
+        with open(f'{in_dir}{file}', 'rb') as erp: 
+            erps.append(pickle.load(erp))
+
+    # Store how many trials of each condition we have per subject
+    num_trials = {}
+    ix = 0
+    for i, sid in enumerate(sids):
+        num_trials[sid] = erps[i]['bin_data'].shape[0]
+
+    # Create a map that allows us to check which trial belonged to which subject
+    # since we will be working with the appended data from here on
+    indices = {}
+    adder = 0
+    for sid in sids:
+        indices[sid] = np.arange(adder, num_trials[sid]+adder)
+        adder += num_trials[sid]
+
+    return erps, sids, indices

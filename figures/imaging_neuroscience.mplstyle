@@ -1,0 +1,17 @@
+figure.figsize: 7.0, 2.0
+font.family: sans-serif
+font.sans-serif: Arial
+font.size: 6
+legend.fontsize: 6
+
+axes.titlesize: 10
+axes.labelsize: 6
+xtick.labelsize: 6
+ytick.labelsize: 6
+xtick.major.size: 6
+ytick.major.size: 6
+xtick.direction: inout
+ytick.direction: inout
+
+axes.spines.top: False
+axes.spines.right: False

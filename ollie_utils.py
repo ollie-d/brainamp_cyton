@@ -2,7 +2,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import ezbci as ez
 import ezbci2 as ez2
-from scipy import signal
+from scipy import signal, fft
 import pandas as pd
 import os
 import copy
@@ -438,20 +438,24 @@ def create_zero_centered_time(num_samples, fs):
     boundary = (num_samples / fs) / 2
     return np.linspace(-boundary, boundary, num_samples)
 
-def compute_psd(data_signal, sampling_rate, segment_len_sec=4, max_freq=65):
+def compute_psd(data_signal, sampling_rate, segment_len_sec=4, max_freq=65, use_welch=False):
     # Works on 1D data, could be modified to work on 2D, but my analysis is 1D
     nperseg = int(np.round(sampling_rate * segment_len_sec))
 
     # Make sure nperseg doesn't exceed maximum signal length
     nperseg = min(len(data_signal), nperseg)
     
-    f, pxx = signal.welch(data_signal, sampling_rate, nperseg=nperseg)
+    if use_welch:
+        f, pxx = signal.welch(data_signal, sampling_rate, nperseg=nperseg, noverlap=0)
+    else:
+        pxx = fft.rfft(data_signal)
+        f = fft.rfftfreq(len(data_signal), 1/sampling_rate)
     
     ixs = np.where(f <= max_freq)[0]
-    f = f[ixs]
-    pxx = pxx[ixs]
+    frequency_bins = f[ixs]
+    spectral_power = pxx[ixs]
     
-    return pxx, f 
+    return spectral_power, frequency_bins 
 
 def rmse(recorded_signal, ideal_signal):
     # Note: units are preserved so this is still in uV

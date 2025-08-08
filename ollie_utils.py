@@ -471,12 +471,14 @@ def textbox(xmin, xmax, ymin, ymax, text_y, text):
     plt.hlines([ymax], xmin=xmin, xmax=xmax, color='black', linestyle=(0, (1, 1)), linewidth=1)
     plt.text((xmin+xmax)/2, text_y, text, horizontalalignment='center', verticalalignment='center')
 
-def load_erps(in_dir, task, trial_type, detrend_type=False):
+def load_erps(in_dir, task, trial_type, to_detrend=False, sid=None):
+    # Note: if sid is None, loads all sids it can fine. Else should be an array of sids to prioritize
     # Locate all valid files
-    if detrend_type == False:
-        files = [filename for filename in os.listdir(in_dir) if (f'_{task}_{trial_type}' in filename) and ('detrended' not in filename)]
-    elif detrend_type:
-        files = [filename for filename in os.listdir(in_dir) if (f'_{task}_{trial_type}_detrended' in filename)]
+    search_pattern = f'_{task}_{trial_type}'
+    if to_detrend == False:
+        files = [filename for filename in os.listdir(in_dir) if (search_pattern in filename) and ('detrended' not in filename)]
+    elif to_detrend:
+        files = [filename for filename in os.listdir(in_dir) if (f'{search_pattern}_detrended' in filename)]
 
     assert(len(files) > 0)
     # Load in each of the erps per subject into two unique lists per-condition
@@ -484,9 +486,11 @@ def load_erps(in_dir, task, trial_type, detrend_type=False):
     erps = []
     sids = []
     for file in files:
-        sids.append(file[0:5])
-        with open(f'{in_dir}{file}', 'rb') as erp: 
-            erps.append(pickle.load(erp))
+        _sid = file[0:5]
+        if (sid is None)  or (_sid in sid):
+            sids.append(_sid)
+            with open(f'{in_dir}{file}', 'rb') as erp: 
+                erps.append(pickle.load(erp))
 
     # Store how many trials of each condition we have per subject
     num_trials = {}

@@ -1,0 +1,509 @@
+import matplotlib.pyplot as plt
+import numpy as np
+import ezbci as ez
+import ezbci2 as ez2
+from scipy import signal, fft
+import pandas as pd
+import os
+import copy
+import pickle
+from scipy import stats
+from meegkit.detrend import detrend as meeg_detrend #https://nbara.github.io/python-meegkit/auto_examples/example_detrend.html
+from PIL import Image
+from matplotlib.ticker import FormatStrFormatter
+
+def extract_condition(ERP, event):
+    # Extract only the data containing the event as an exact match
+    ret_ERP = copy.deepcopy(ERP)
+    
+    # have specific check to not match non-target when we match target
+    if 'non' not in event:
+        indices = np.where(np.char.find(ERP['events'], event) != -1)[0]
+        non_indices = np.where(np.char.find(ERP['events'], 'non') == -1)[0]
+        valid_indices = np.intersect1d(indices, non_indices)
+    else:
+        valid_indices = np.where((np.char.find(ERP['events'], event) != -1))[0]
+    
+    ret_ERP['erp_data'] = ret_ERP['erp_data'][valid_indices, :, :]
+    ret_ERP['aligned'] = ret_ERP['aligned'][valid_indices]
+    ret_ERP['events'] = np.array(ret_ERP['events'])[valid_indices]
+    
+    return ret_ERP
+
+def drop_unaligned(ERP):
+    # Only keep indices which are aligned across Cyton + BrainAmp
+    ret_ERP = copy.deepcopy(ERP)
+    
+    valid_indices = np.where(ERP['aligned'])[0]
+    
+    ret_ERP['erp_data'] = ret_ERP['erp_data'][valid_indices, :, :]
+    ret_ERP['aligned'] = ret_ERP['aligned'][valid_indices]
+    ret_ERP['events'] = np.array(ret_ERP['events'])[valid_indices]
+    
+    return ret_ERP
+
+def svt(ERP, window_s, window_e, threshold=100):
+    # in-place
+    good_indices = []
+    bad_erps = []
+    s = np.where(ERP['bin_times'] == window_s)[0][0]
+    e = np.where(ERP['bin_times'] == window_e)[0][0]
+    for i in range(ERP['bin_data'].shape[0]):
+        if np.max(np.abs(ERP['bin_data'][i, s:e, 0:14])) < threshold:
+            good_indices.append(i)
+        else:
+            bad_erps.append(ERP['bin_data'][i, :, :])
+    
+    # Store drop rate (really this is keep rate)
+    drop_rate = (ERP['bin_data'].shape[0] - len(good_indices)) / ERP['bin_data'].shape[0]
+    ERP['bin_data'] = ERP['bin_data'][good_indices, :, :]
+    ERP['events'] = np.array(ERP['events'])[good_indices]
+    ERP['drop_rate'] = drop_rate
+    return drop_rate, bad_erps
+
+
+# Detrend each epoch
+def detrend_epoch(_ERP, inplace=False):
+    if inplace:
+        ERP = _ERP
+    else:
+        ERP = copy.deepcopy(_ERP)
+    
+    num_epochs, num_timepoints, num_channels = ERP['bin_data'].shape
+    
+    for epoch_ix in range(num_epochs):
+        for chan_ix in range(num_channels):
+            ERP['bin_data'][epoch_ix, :, chan_ix] = signal.detrend(ERP['bin_data'][epoch_ix, :, chan_ix])
+    
+    if not inplace:
+        return ERP
+
+            
+def detrend_epoch_with_baseline(ERP, bl_s, bl_e):
+    num_epochs, num_timepoints, num_channels = ERP['bin_data'].shape
+    times = ERP['bin_times']
+    detrend_weights = np.zeros(num_timepoints)
+    bl_s_ix = np.where(times == bl_s)[0][0]
+    bl_e_ix = np.where(times == bl_e)[0][0]
+    detrend_weights[bl_s_ix:bl_e_ix] = 1
+    
+    for epoch_ix in range(num_epochs):
+        for chan_ix in range(num_channels):
+            detrended_data, _, _ = meeg_detrend(ERP['bin_data'][epoch_ix, :, chan_ix], 1, detrend_weights)
+            ERP['bin_data'][epoch_ix, :, chan_ix] = detrended_data
+
+
+def abline(slope, intercept):
+    #https://stackoverflow.com/questions/7941226/how-to-add-line-based-on-slope-and-intercept
+    """Plot a line from slope and intercept"""
+    axes = plt.gca()
+    x_vals = np.array(axes.get_xlim())
+    y_vals = intercept + slope * x_vals
+    plt.plot(x_vals, y_vals, 'k--')
+
+
+def drop_incorrect_trials(EEG, remove_double_responses=True):
+    data = {'events': EEG['event_data'], 'event_time': EEG['event_time']}
+
+    df = pd.DataFrame(data)
+    
+    if remove_double_responses:
+        #-- Detect double response trials
+        # This pattern finds two consecutive 'R_' events
+        pattern = r'R_\w+, R_\w+'
+        df['concat'] = df['events'] + ', ' + df['events'].shift(-1)
+        df['repeating_R'] = df['concat'].str.contains(pattern)
+
+        # Edit the last entry in the two NaNified columns
+        # Note: the concat value is just blank rather than NaN now -- might not be desirable, but fine for my uses
+        df.loc[df.index.stop-1, ['concat', 'repeating_R']] = ['', False]
+
+        # Drop any double response rows
+        df = df[df['repeating_R'] != True]
+
+    #-- Detect incorrect trials
+    # Note: this won't drop trials in ERN since that uses the R_valid_incorrect pattern!
+    pattern = r'R_incorrect\w+'
+    df['incorrect'] = df['events'].str.contains(pattern)
+
+    # Set all rows related to stim markers to incorrect alongside the responses
+    incorrect_resp_ixs = np.where(df['incorrect'].values)[0]
+    incorrect_stim_ixs = incorrect_resp_ixs - 1
+    incorrect_stim_ixs = incorrect_stim_ixs[incorrect_stim_ixs >= 0]
+    df.loc[incorrect_stim_ixs, 'incorrect'] = True
+
+    # Drop all stim and resp rows with incorrect trials
+    df = df[~df['incorrect']]
+
+    # Overwrite EEG data and return
+    EEG['event_data'] = df['events'].values
+    EEG['event_time'] = df['event_time'].values
+
+    return EEG
+    
+def epoch_with_average_photosensor_delay(EEG_, epoch_s, epoch_e, event, channel, drop_incor_resp=True, verbose=False):
+    # This uses the average approach -- per-epoch approach defined in ezbci2
+    photo_chan_ix = EEG_['channels'][channel]
+    EEG = copy.deepcopy(EEG_)
+    ERP = ez2.epoch(EEG, epoch_s, epoch_e, event)
+    times = ERP['bin_times']
+    
+    mean_photo = np.mean(ERP['bin_data'][:, :, photo_chan_ix], 0)
+    mean_onset_ix = np.min(np.where(mean_photo != 0.0)[0])
+    mean_onset_time = int(times[mean_onset_ix])
+    
+    if verbose:
+        print(f'   average onset delay for "{event}" is: {mean_onset_time} ms')
+    
+    EEG['event_time'] += mean_onset_time
+    
+    if drop_incor_resp:
+        EEG = drop_incorrect_trials(EEG)
+        
+    ERP = ez2.epoch(EEG, epoch_s, epoch_e, event)
+    EEG = None
+    return ERP
+
+def write_pickle(data, filename):
+    with open(filename, 'wb') as file:
+        pickle.dump(data, file)
+
+
+def read_pickle(filename):
+    ret_data = None
+    with open(filename, 'rb') as data: 
+        ret_data = pickle.load(data)
+    return ret_data
+
+
+def epoch_bl_svt(EEG, epoch_s, epoch_e, bl_s, bl_e, window_s, window_e, event, remove_incor_trials, use_photosensor=True, svt_thresh=100):
+    if use_photosensor:
+        ERP = epoch_with_average_photosensor_delay(EEG, epoch_s, epoch_e, event, 'Photo_BV', remove_incor_trials)
+    else:
+        ERP  = ez2.epoch(EEG, epoch_s, epoch_e, event)
+    ERP = ez2.bl_correct(ERP, bl_s, bl_e, ignore=['Photo_Cyton_Raw', 'Photo_BV'])
+    drop_rate,  bad_trials  = svt(ERP,  window_s, window_e, threshold=svt_thresh)
+    ERP['drop_rate'] = drop_rate
+    return ERP
+
+def compute_point_by_point_std(erp_data, _times, bl_s, bl_e, win_s, win_e, return_mean=True):
+    ret = {}
+    
+    baseline_ixs = np.where((_times >= bl_s) & (_times <= bl_e))[0]
+    window_ixs = np.where((_times >= win_s) & (_times <= win_e))[0]
+    
+    # We compute our standard deviations PER TIME POINT
+    # sds should be of size len(baseline_ix OR window_ix)
+    bl_sds = []
+    win_sds = []
+    for bl_ix in baseline_ixs:
+        bl_sds.append(np.std(erp_data[:, bl_ix], ddof=1))  
+    for win_ix in window_ixs:
+        win_sds.append(np.std(erp_data[:, win_ix], ddof=1))
+    
+    assert(len(bl_sds)  == len(baseline_ixs))
+    assert(len(win_sds) == len(window_ixs))
+    
+    # Return the mean across the point-by-point stds
+    if return_mean:
+        ret['baseline_sd'] = np.mean(bl_sds)
+        ret['window_sd'] = np.mean(win_sds)
+    else:
+        ret['baseline_sd'] = bl_sds
+        ret['window_sd'] = win_sds
+    return ret
+
+def crop_erp_image_for_poster(filename):
+    img = Image.open(filename)
+    box = (630, 15, 4755, 1965)
+    cropped_img = img.crop(box)
+    cropped_img.save(filename) # overwrite
+
+def even_odd_split(array, axis):
+    even_ixs = [x for x in range(0,array.shape[axis],2)]
+    odd_ixs  = [x for x in range(1,array.shape[axis],2)]
+    
+    return array.take(indices=even_ixs, axis=axis), array.take(indices=odd_ixs, axis=axis)
+
+def plot_labeled_hline(
+    y_value, 
+    label_x_pos, 
+    color, 
+    linestyle, 
+    upper_text='', 
+    lower_text='', 
+    font_size=12, 
+    y_spacer=0.05,
+    x_min=0.02, 
+    x_max=0.98, 
+):
+    plt.axhline(y=y_value, xmin=x_min, xmax=x_max, color=color, linestyle=linestyle)
+    
+    # Upper label
+    plt.text(x=label_x_pos, y=y_value+y_spacer, s=upper_text, color=color, ha='center', va='bottom', fontsize=font_size)
+    
+    # Lower label
+    plt.text(x=label_x_pos, y=y_value-y_spacer, s=lower_text, color=color, ha='center', va='top', fontsize=font_size)
+    
+
+def ba_plot_analysis(method_A, method_B, times, _window_s, _window_e, color='black', figure_h=7, upper_limit=None, lower_limit=None, cutoff=0.0, use_ratio=False):
+    # Let's do a B&A plot analysis
+    # We need (according to Giavarina)
+    # Method A Data (units) | Method B Data (units) | mean(A+B)/2 (units) | A-B (units) | (A - B) / Mean (%)
+    win_ixs = np.where((times >= _window_s) & (times <= _window_e))[0]
+    A = np.mean(method_A[:, win_ixs], 1)
+    B = np.mean(method_B[:, win_ixs], 1)
+    assert(A.shape == B.shape)
+
+    mean = (A+B)/2
+    diff = A - B
+    if cutoff <= 0.0:
+        diff_no_extrema = diff
+    else:
+        extreme_cutoff = int(round(len(diff)*cutoff))
+        diff_no_extrema = np.sort(diff)[extreme_cutoff:-extreme_cutoff]
+    
+    ratio = diff / mean
+
+    if lower_limit is None:
+        lower_limit = np.percentile(diff_no_extrema, 2.5)
+    med_of_diff = np.percentile(diff, 50)
+    if upper_limit is None:
+        upper_limit = np.percentile(diff_no_extrema, 97.5)
+
+    x = mean
+    y = diff
+    if use_ratio:
+        y = ratio
+
+    # Compute the amount of data within the 95% interval and outside of it
+    y_within_ixs = np.where((y > lower_limit) & (y < upper_limit))[0]
+    y_outside_ixs = np.array([i for i in range(len(y)) if i not in y_within_ixs])
+    assert(y_outside_ixs.shape[0] + y_within_ixs.shape[0] == y.shape[0])
+
+    data_color = color
+
+    fig, ax = plt.subplots(nrows=1, ncols=1, figsize=(figure_h, figure_h), dpi=300)
+    ax.spines['right'].set_color('none')
+    ax.spines['top'].set_color('none')
+
+    # Plot the actual data
+    # B3 is 70% opacity
+    plt.scatter(x[y_within_ixs], y[y_within_ixs], c='#FFFFFF00', edgecolors=f'{data_color}', marker='o')
+    plt.scatter(x[y_outside_ixs], y[y_outside_ixs], c="gray", marker='x')
+
+    #plt.plot(x[y_within_ixs], y[y_within_ixs], 'bo', alpha=0.3)
+    #plt.plot(x[y_outside_ixs], y[y_outside_ixs], 'rx', alpha=0.5)
+    #plt.plot(x, y, 'ko', alpha=0.3)
+
+    # Plot the major hlines with labels 
+    '''
+    plt.hlines(
+        [med_of_diff, lower_limit, upper_limit, 0],
+        xmin=min(x),
+        xmax=max(x),
+        colors=['k', 'r', 'r', 'k'],
+        linestyles=['solid', 'dashed', 'dashed', 'dotted']
+    );
+    '''
+
+    plot_labeled_hline(med_of_diff, .85*max(x), '#000000', '--', upper_text='Median', lower_text=f'{med_of_diff:.2f}')
+    #plot_labeled_hline(0, .85*max(x), color='#00000099', linestyle='dotted')
+    plot_labeled_hline(upper_limit, .85*max(x), '#000000', '--', upper_text='97.5$^{th}$%', lower_text=f'{upper_limit:.2f}')
+    plot_labeled_hline(lower_limit, .85*max(x), '#000000', '--', upper_text='2.5$^{th}$%', lower_text=f'{lower_limit:.2f}')
+
+
+    plt.xlabel(r'Average of BrainAmp and Cyton ($\mu$V)');
+    plt.ylabel(r'BrainAmp $-$ Cyton ($\mu$V)');
+    
+    num_points_total = len(y)
+    num_points_within_95 = len(y_within_ixs)
+    percent_within_95_CI = 100*(num_points_within_95/num_points_total)
+    print(f"Percentage of points within limits: {percent_within_95_CI:0.2f}%")
+    print(f"Bias (closer to 0 is better): {med_of_diff:0.2f} uV")
+    #print(f"Shapiro-Wilk statistic (closer to 1 means more normal): {shapiro_stat:0.2f}")
+
+
+
+    # Compute various normalcy tests
+    shapiro_stat = stats.shapiro(diff).pvalue
+    ks_stat = stats.kstest(diff, stats.norm.cdf).pvalue
+    dagostino_stat = stats.normaltest(diff).pvalue
+    if shapiro_stat < 0.05 and ks_stat < 0.05 and dagostino_stat < 0.05:
+        print(f"Data are not normal:\n  - Shapiro-Wilkinson (p < {shapiro_stat})\n  - D'Agostino-Pearson (p < {dagostino_stat})\n  - Kolmogorov-Smirnov (p < {ks_stat})")
+    
+    ret = {
+        'shapiro_pvalue': shapiro_stat,
+        'ks_pvalue': ks_stat,
+        'dagostino_pvalue': dagostino_stat,
+        'percent_within_95_CI': percent_within_95_CI,
+        'counts': f'total={num_points_total},within95={num_points_within_95}'
+    }
+    return ret, lower_limit, upper_limit
+
+def initialize_nice_plot(times, y_min, y_max, fig_w, fig_h):
+    fig, ax = plt.subplots(nrows=1, ncols=1, figsize=(fig_w, fig_h), dpi=300)
+    plt.ylim([y_min, y_max])
+    ax.spines['left'].set_position('zero')
+    ax.spines['bottom'].set_position('zero')
+    ax.spines['right'].set_color('none')
+    ax.spines['top'].set_color('none')
+    ax.set_facecolor('white')
+
+    plt.tick_params(axis='both', which='major', labelsize=12, width=1, length=8, direction='inout')
+    plt.gca().xaxis.set_major_formatter(FormatStrFormatter('%1f'))
+    plt.gca().yaxis.set_major_formatter(FormatStrFormatter('%1f'))
+
+    # Plot 0 data just to initialize the line
+    plt.plot(times, np.zeros_like(times), c='#FFFFFF00', linestyle=None)
+
+    # Create the y-label at the final tick mark
+    y_label = r'$\mu$V'
+    x_label = r'ms'
+
+    # Get current x and y tick labels
+    x_ticks = plt.xticks()[0]
+    y_ticks = plt.yticks()[0]
+
+    x_ticks = [f"{x:.0f}" for x in np.nditer(x_ticks)]
+    y_ticks = [f"{x:.0f}" for x in np.nditer(y_ticks)]
+
+    # Modify the final tick labels
+    x_ticks[-2] = f'{x_ticks[-2]} {x_label}'
+    y_ticks[-2] = f'{y_ticks[-2]} {y_label}'
+
+    # Set modified tick labels
+    plt.xticks(ticks=plt.xticks()[0][1:-1], labels=x_ticks[1:-1])
+    plt.yticks(ticks=plt.yticks()[0][1:-1], labels=y_ticks[1:-1])
+
+    ax2 = ax.secondary_xaxis("bottom")
+    ax2.tick_params(axis='both', which='major', labelsize=12, width=1, length=8, direction='inout')
+    ax2.set_xticks(ticks=ax.get_xticks(), labels=x_ticks[1:-1])
+
+    #x_ticks = ['' for x in np.nditer(x_ticks)]
+    plt.xticks(ticks=plt.xticks()[0], labels=['' for x in range(len(plt.xticks()[0]))])
+
+    # Save x and y lim for diff plot
+    xlim = ax.get_xlim()
+    ylim = ax.get_ylim()
+    
+    return fig, ax
+
+def epoch_single_channel(EEG_stream, marker_stream, channel, event, epoch_len_sec):
+    sampling_rate = float(EEG_stream['info']['nominal_srate'][0])
+    dt_sec = 1.0/sampling_rate
+    event_ix = np.where(marker_stream['time_series'] == str(event))[0][0]
+    
+    # This is the time of the event
+    event_time = marker_stream['time_stamps'][event_ix]
+    
+    # Find all time-points within a dt_sec from the event time
+    potential_ixs = np.isclose(EEG_stream['time_stamps'], event_time, atol=dt_sec)
+    
+    # Index all of the true values (should be between 1-3) and pick the first one
+    eeg_onset_ix = np.where(potential_ixs)[0][0]
+    
+    # Extract data from this onset to epoch_len_sec
+    num_samples = int(round(epoch_len_sec / dt_sec))
+    return EEG_stream['time_series'][eeg_onset_ix:eeg_onset_ix+num_samples, int(channel)]
+
+def sin_wave(frequency, timepoints, amplitude=1, phase=0):
+    # Note: timepoints should be in seconds
+    return amplitude * np.sin((2*np.pi * frequency * timepoints) + phase)
+
+def cos_wave(frequency, timepoints, amplitude=1, phase=0):
+    # Note: timepoints should be in seconds
+    return amplitude * np.cos((2*np.pi * frequency * timepoints) + phase)
+
+def morlet_stdev(frequency, num_cycles=6):
+    return num_cycles / (2*np.pi*frequency)
+
+def gaussian_window(timepoints, stdev, amplitude=1):
+    return amplitude * np.exp(-np.power(timepoints, 2) / (2*np.power(stdev, 2)))
+
+def morlet_wavelet(frequency, timepoints, num_cycles=6, amplitude=1, phase=0):
+    _wave = cos_wave(frequency, timepoints, amplitude, phase)
+    _stdev = morlet_stdev(frequency, num_cycles)
+    _window = gaussian_window(timepoints, _stdev, amplitude)
+    return  _wave * _window
+
+def complex_morlet_wavelet(times, freq, sigma):
+    return np.exp(2*1j*np.pi*freq*times) * np.exp(-times**2/(2*sigma**2))
+
+def fwhm_morlet_wavelet(times, freq, h):
+    # h is in sec
+    return np.exp(2*1j*np.pi*freq*times) * np.exp(-4*np.log(2)*times**2/h**2)
+
+def create_zero_centered_time(num_samples, fs):
+    boundary = (num_samples / fs) / 2
+    return np.linspace(-boundary, boundary, num_samples)
+
+def compute_psd(data_signal, sampling_rate, segment_len_sec=4, max_freq=65, use_welch=False):
+    # Works on 1D data, could be modified to work on 2D, but my analysis is 1D
+    nperseg = int(np.round(sampling_rate * segment_len_sec))
+
+    # Make sure nperseg doesn't exceed maximum signal length
+    nperseg = min(len(data_signal), nperseg)
+    
+    if use_welch:
+        f, pxx = signal.welch(data_signal, sampling_rate, nperseg=nperseg, noverlap=0)
+    else:
+        pxx = fft.rfft(data_signal)
+        f = fft.rfftfreq(len(data_signal), 1/sampling_rate)
+    
+    ixs = np.where(f <= max_freq)[0]
+    frequency_bins = f[ixs]
+    spectral_power = pxx[ixs]
+    
+    return spectral_power, frequency_bins 
+
+def rmse(recorded_signal, ideal_signal):
+    # Note: units are preserved so this is still in uV
+    return np.sqrt(np.mean((recorded_signal - ideal_signal) ** 2))
+
+def mae(recorded_signal, ideal_signal):
+    # Mean absolute error -- better I believe, to capture oscillatory activity centered at 0
+    return np.mean(np.abs(recorded_signal - ideal_signal))
+
+def textbox(xmin, xmax, ymin, ymax, text_y, text):
+    plt.vlines([xmin], ymin=ymin, ymax=ymax, color='black', linestyle=(0, (1, 1)), linewidth=1)
+    plt.vlines([xmax], ymin=ymin, ymax=ymax, color='black', linestyle=(0, (1, 1)), linewidth=1)
+    plt.hlines([ymax], xmin=xmin, xmax=xmax, color='black', linestyle=(0, (1, 1)), linewidth=1)
+    plt.text((xmin+xmax)/2, text_y, text, horizontalalignment='center', verticalalignment='center')
+
+def load_erps(in_dir, task, trial_type, to_detrend=False, sid=None):
+    # Note: if sid is None, loads all sids it can fine. Else should be an array of sids to prioritize
+    # Locate all valid files
+    search_pattern = f'_{task}_{trial_type}'
+    if to_detrend == False:
+        files = [filename for filename in os.listdir(in_dir) if (search_pattern in filename) and ('detrended' not in filename)]
+    elif to_detrend:
+        files = [filename for filename in os.listdir(in_dir) if (f'{search_pattern}_detrended' in filename)]
+
+    assert(len(files) > 0)
+    # Load in each of the erps per subject into two unique lists per-condition
+    # Note: we will keep track of which trial is contributed by which subject below
+    erps = []
+    sids = []
+    for file in files:
+        _sid = file[0:5]
+        if (sid is None)  or (_sid in sid):
+            sids.append(_sid)
+            with open(f'{in_dir}{file}', 'rb') as erp: 
+                erps.append(pickle.load(erp))
+
+    # Store how many trials of each condition we have per subject
+    num_trials = {}
+    ix = 0
+    for i, sid in enumerate(sids):
+        num_trials[sid] = erps[i]['bin_data'].shape[0]
+
+    # Create a map that allows us to check which trial belonged to which subject
+    # since we will be working with the appended data from here on
+    indices = {}
+    adder = 0
+    for sid in sids:
+        indices[sid] = np.arange(adder, num_trials[sid]+adder)
+        adder += num_trials[sid]
+
+    return erps, sids, indices

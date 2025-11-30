@@ -42,24 +42,47 @@ def drop_unaligned(ERP):
     
     return ret_ERP
 
-def svt(ERP, window_s, window_e, threshold=100):
+def svt(ERP, window_s, window_e, channels=np.arange(16), threshold=100):
     # in-place
+    cy_channels = [0, 1,  2,  3,  4,  5,  6,  7]
+    bv_channels = [8, 9, 10, 11, 12, 13, 14, 15]
     good_indices = []
     bad_erps = []
+    bad_cy_channels = []
+    bad_bv_channels = []
     s = np.where(ERP['bin_times'] == window_s)[0][0]
     e = np.where(ERP['bin_times'] == window_e)[0][0]
     for i in range(ERP['bin_data'].shape[0]):
-        if np.max(np.abs(ERP['bin_data'][i, s:e, 0:14])) < threshold:
+        if np.max(np.abs(ERP['bin_data'][i, s:e, channels])) < threshold:
             good_indices.append(i)
         else:
+            # Create a 1-hot encoding vector per trial to indicate bad channels
+            # Note: using ints as I'll be using subtraction later
             bad_erps.append(ERP['bin_data'][i, :, :])
+            bad_cy_chs_this_trial = []
+            bad_bv_chs_this_trial = []
+            for ch in channels:
+                if np.max(np.abs(ERP['bin_data'][i, s:e, ch])) >= threshold:
+                    if ch in cy_channels:
+                        bad_cy_chs_this_trial.append(1)
+                    elif ch in bv_channels:
+                        bad_bv_chs_this_trial.append(1)
+                else:
+                    if ch in cy_channels:
+                        bad_cy_chs_this_trial.append(0)
+                    elif ch in bv_channels:
+                        bad_bv_chs_this_trial.append(0)
+            
+            assert((len(bad_cy_chs_this_trial)+len(bad_bv_chs_this_trial)) > 0)
+            bad_cy_channels.append(bad_cy_chs_this_trial)
+            bad_bv_channels.append(bad_bv_chs_this_trial)
     
     # Store drop rate (really this is keep rate)
     drop_rate = (ERP['bin_data'].shape[0] - len(good_indices)) / ERP['bin_data'].shape[0]
     ERP['bin_data'] = ERP['bin_data'][good_indices, :, :]
     ERP['events'] = np.array(ERP['events'])[good_indices]
     ERP['drop_rate'] = drop_rate
-    return drop_rate, bad_erps
+    return drop_rate, bad_erps, bad_cy_channels, bad_bv_channels
 
 
 # Detrend each epoch
@@ -182,9 +205,9 @@ def epoch_bl_svt(EEG, epoch_s, epoch_e, bl_s, bl_e, window_s, window_e, event, r
     else:
         ERP  = ez2.epoch(EEG, epoch_s, epoch_e, event)
     ERP = ez2.bl_correct(ERP, bl_s, bl_e, ignore=['Photo_Cyton_Raw', 'Photo_BV'])
-    drop_rate,  bad_trials  = svt(ERP,  window_s, window_e, threshold=svt_thresh)
+    drop_rate,  bad_trials, bad_cy, bad_bv  = svt(ERP,  window_s, window_e, threshold=svt_thresh)
     ERP['drop_rate'] = drop_rate
-    return ERP
+    return ERP, bad_trials, bad_cy, bad_bv
 
 def compute_point_by_point_std(erp_data, _times, bl_s, bl_e, win_s, win_e, return_mean=True):
     ret = {}

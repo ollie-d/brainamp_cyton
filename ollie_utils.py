@@ -2,12 +2,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import ezbci as ez
 import ezbci2 as ez2
-from scipy import signal, fft
+from scipy import signal, fft, stats
 import pandas as pd
 import os
 import copy
 import pickle
-from scipy import stats
 from meegkit.detrend import detrend as meeg_detrend #https://nbara.github.io/python-meegkit/auto_examples/example_detrend.html
 from PIL import Image
 from matplotlib.ticker import FormatStrFormatter
@@ -86,20 +85,32 @@ def svt(ERP, window_s, window_e, channels=np.arange(16), threshold=100):
 
 
 # Detrend each epoch
-def detrend_epoch(_ERP, inplace=False):
-    if inplace:
-        ERP = _ERP
-    else:
-        ERP = copy.deepcopy(_ERP)
+def detrend_epoch(_ERP, return_slopes=False):
+    # Always returns a copy
+    ERP = copy.deepcopy(_ERP)
     
     num_epochs, num_timepoints, num_channels = ERP['bin_data'].shape
+    times = ERP['bin_times']
     
+    slope_epoch_array = []
     for epoch_ix in range(num_epochs):
+        chan_array = []
         for chan_ix in range(num_channels):
-            ERP['bin_data'][epoch_ix, :, chan_ix] = signal.detrend(ERP['bin_data'][epoch_ix, :, chan_ix])
+            _data = ERP['bin_data'][epoch_ix, :, chan_ix]
+            _slope, _, _, _, _ = stats.linregress(times, _data)
+            ERP['bin_data'][epoch_ix, :, chan_ix] = signal.detrend(_data)
+            chan_array.append(_slope)
+        
+        if return_slopes:
+            assert(len(chan_array) == num_channels)
+        slope_epoch_array.append(chan_array)
     
-    if not inplace:
-        return ERP
+    if return_slopes:
+        assert(len(slope_epoch_array) == num_epochs)
+
+    if return_slopes:
+        return ERP, np.array(slope_epoch_array)
+    return ERP
 
             
 def detrend_epoch_with_baseline(ERP, bl_s, bl_e):

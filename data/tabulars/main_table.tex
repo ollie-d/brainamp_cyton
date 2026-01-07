@@ -1,0 +1,16 @@
+% Please add the following required packages to your document preamble:
+% \usepackage{multirow}
+\begin{table}[]
+\centering
+\begin{tabular}{ccccccc}
+Task                              & Channel                    & Trial Type & $r\uparrow$  & $r^2\uparrow$ & MAE $(\mu V)\downarrow$ & \multicolumn{1}{l}{MAE $\left( \frac{\mu V^2}{Hz} \right)\downarrow$} \\ \hline
+\multirow{2}{*}{Flankers}         & \multirow{2}{*}{FCz}  & Correct    & $0.98$ & $0.97$  & $1.19$          & $0.10$                                                        \\
+                                  &                            & Incorrect  & $0.99$ & $0.98$  & $1.15$          & $0.11$                                                        \\
+\multirow{2}{*}{Oddball}          & \multirow{2}{*}{Pz} & Frequent   & $0.99$ & $0.98$  & $0.78$          & $0.07$                                                        \\
+                                  &                            & Rare       & $0.99$ & $0.98$  & $0.79$          & $0.08$                                                        \\
+\multirow{2}{*}{Word Association} & \multirow{2}{*}{CPz} & Related    & $0.99$ & $0.98$  & $0.78$          & $0.07$                                                        \\
+                                  &                            & Unrelated  & $0.99$ & $0.99$  & $0.71$          & $0.07$                                                       
+\end{tabular}
+\caption{Measures of similarity between detrended activity recorded with the BrainAmp and Cyton. All scores were computed using the entire epoch. Arrows beside each metric represent if higher (up arrow) or lower (down arrow) values are desired.}
+\label{main_table}
+\end{table}

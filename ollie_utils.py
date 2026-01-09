@@ -528,7 +528,6 @@ def load_erps(in_dir, task, trial_type, to_detrend=False, sid=None):
 
     # Store how many trials of each condition we have per subject
     num_trials = {}
-    ix = 0
     for i, sid in enumerate(sids):
         num_trials[sid] = erps[i]['bin_data'].shape[0]
 
@@ -541,3 +540,31 @@ def load_erps(in_dir, task, trial_type, to_detrend=False, sid=None):
         adder += num_trials[sid]
 
     return erps, sids, indices
+
+def load_erps_by_subject(in_dir, task, trial_type, to_detrend=False):
+    # Locate all valid files
+    search_pattern = f'_{task}_{trial_type}'
+    if not to_detrend:
+        files = [f for f in os.listdir(in_dir) 
+                if search_pattern in f and 'detrended' not in f]
+    else:
+        files = [f for f in os.listdir(in_dir) 
+                if f'{search_pattern}_detrended' in f]
+    
+    assert len(files) > 0, f"No files found for {task}/{trial_type}"
+    
+    # Dict to hold ERP data by subject
+    erp_by_sid = {}
+    
+    for file in files:
+        sid = file[:5]  # Extract SID from filename
+        filepath = f'{in_dir}{file}'
+        
+        with open(filepath, 'rb') as f:
+            erp_data = pickle.load(f)
+        
+        erp_by_sid[sid] = erp_data
+    
+    sids = sorted(erp_by_sid.keys())
+
+    return erp_by_sid

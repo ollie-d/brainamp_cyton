@@ -269,6 +269,7 @@ def bl_correct(ERP, bl_s, bl_e, ignore=None):
     for ch in indices_to_use:
         for ep in range(num_epochs):
             blc[ep, :, ch] -= np.mean(blc[ep, baseline_ix, ch])
+            assert(np.isclose(np.mean(blc[ep, baseline_ix, ch]), 0.0))
     
     ERP_ = copy.deepcopy(ERP)
     ERP_['bin_data'] = copy.deepcopy(blc)

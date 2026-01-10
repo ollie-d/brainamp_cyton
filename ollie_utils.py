@@ -568,3 +568,134 @@ def load_erps_by_subject(in_dir, task, trial_type, to_detrend=False):
     sids = sorted(erp_by_sid.keys())
 
     return erp_by_sid
+
+class Epochs:
+    def __init__(self, sid, task, times, bin1_cy, bin2_cy, bin1_bv, bin2_bv, fs, bin1_events, bin2_events, channels, task_variables, bin1_onset_times, bin2_onset_times):
+        self.sid = sid
+        self.task = task
+        self.times = times
+        self.fs = fs
+        self.task_variables = task_variables
+        self.channels = channels
+        self.dims = '(n_trials × n_times × n_channels)' # just so I can always remember easily with a quick print
+        
+        # EEG Data
+        self.bin1_cy = bin1_cy
+        self.bin2_cy = bin2_cy
+        self.bin1_bv = bin1_bv
+        self.bin2_bv = bin2_bv
+
+        assert(bin1_cy.shape == bin1_bv.shape)
+        assert(bin2_cy.shape == bin2_bv.shape)
+        assert(bin1_cy.shape[1] == bin2_bv.shape[1])
+        assert(bin1_bv.shape[-1] == bin2_cy.shape[-1])
+        
+        self.n_bin1_trials, self.n_times, self.n_channels = bin1_cy.shape
+        self.n_bin2_trials, _, _ = bin2_cy.shape
+
+        # Event data
+        self.bin1_events = bin1_events
+        self.bin2_events = bin2_events
+        self.bin1_onset_times = bin1_onset_times
+        self.bin2_onset_times = bin2_onset_times
+        
+        # Process task variables
+        self._assign_task_variables()
+
+    #TODO: Clean some of these up, there are some redundancies for sure
+    def _assign_task_variables(self):
+        self.bl_s = self.task_variables['bl_s']
+        self.bl_e = self.task_variables['bl_e']
+        self.epoch_s = self.task_variables['epoch_s']
+        self.epoch_e = self.task_variables['epoch_e']
+        self.win_s = self.task_variables['win_s']
+        self.win_e = self.task_variables['win_e']
+        self.bin1 = self.task_variables['bin1']
+        self.bin2 = self.task_variables['bin2']
+        self.bin1_file_suffix = self.task_variables['bin1_file_suffix']
+        self.bin_2_file_suffix = self.task_variables['bin2_file_suffix']
+        self.bin1_label = self.task_variables['bin1_label']
+        self.bin2_label = self.task_variables['bin2_label']
+        self.y_min = self.task_variables['y_min']
+        self.y_max = self.task_variables['y_max']
+        self.text_label_x = self.task_variables['text_label_x']
+        self.text_label_y = self.task_variables['text_label_y']
+    
+    def keys(self):
+        v = vars(self)
+        print(f'ERP Object members: {v.keys()}')
+
+def load_and_create_epochs(in_dir, task, to_detrend, _task_variables, sid):
+    bin1_file_suffix = _task_variables['bin1_file_suffix']
+    bin2_file_suffix = _task_variables['bin2_file_suffix']
+    
+    
+    # Single-subject mode
+    bin1_dict, _, _ = load_erps(in_dir, task, bin1_file_suffix, to_detrend, sid=sid)
+    bin2_dict, _, _ = load_erps(in_dir, task, bin2_file_suffix, to_detrend, sid=sid)
+    
+    bin1_dict = bin1_dict[0]
+    bin2_dict = bin2_dict[0]
+    
+    cy_ch_ixs = np.arange(0, 8)
+    bv_ch_ixs = np.arange(8, 16)
+    
+    _times = bin1_dict['bin_times']
+    _fs = bin1_dict['fs']
+    _channels = bin1_dict['channels']
+    
+    _bin1_cy = bin1_dict['bin_data'][:, :, cy_ch_ixs]
+    _bin1_bv = bin1_dict['bin_data'][:, :, bv_ch_ixs]
+    _bin2_cy = bin2_dict['bin_data'][:, :, cy_ch_ixs]
+    _bin2_bv = bin2_dict['bin_data'][:, :, bv_ch_ixs]
+    
+    _bin1_events = bin1_dict['events']
+    _bin2_events = bin2_dict['events']
+    _bin1_onset_times = bin1_dict['onset_times']
+    _bin2_onset_times = bin2_dict['onset_times']
+
+    return Epochs(sid, task, _times, _bin1_cy, _bin2_cy, _bin1_bv, _bin2_bv, _fs, _bin1_events, _bin2_events, _channels, _task_variables, _bin1_onset_times, _bin2_onset_times)
+
+def find_first_crossing(times, waveform, threshold, is_positive=True):
+    # Expect 1D data
+    if is_positive:
+        cross = np.where(waveform >= threshold)[0]
+    else:
+        cross = np.where(waveform <= threshold)[0]
+    
+    if len(cross) == 0:
+        return times[-1]  # end of window
+    
+    first_cross = cross[0]
+    if first_cross == 0:
+        return times[0]
+    
+    # Interpolate
+    t1, y1 = times[first_cross-1], waveform[first_cross-1]
+    t2, y2 = times[first_cross], waveform[first_cross]
+    frac = (threshold - y1) / (y2 - y1)
+    return t1 + frac * (t2 - t1)
+
+def fractional_area_latency(times, waveform, frac=0.5, boundary=0.0, is_positive=True):
+    # Expect 1D data
+    win_mask = slice(0, len(times))
+    
+    if is_positive:
+        area = np.trapz(np.maximum(waveform - boundary, 0), times)
+        cum_area = np.cumsum(np.maximum(waveform - boundary, 0) * np.diff(np.concatenate([[0], np.diff(times)])))
+    else:
+        area = np.trapz(np.minimum(waveform - boundary, 0), times)
+        cum_area = np.cumsum(np.minimum(waveform - boundary, 0) * np.diff(np.concatenate([[0], np.diff(times)])))
+    
+    target_area = frac * np.abs(area)
+    cross_idx = np.where(np.abs(cum_area) >= target_area)[0][0]
+    
+    return find_first_crossing(times[:cross_idx+1], waveform[:cross_idx+1], waveform[cross_idx], is_positive)
+
+def get_component_latency(times, data, window_start, window_end, criterion=0.5, boundary=0.0, is_positive=True):
+    # Expects 1D data (averaged over trials)
+    win_mask = (times >= window_start) & (times <= window_end)
+    win_times = times[win_mask]
+    latency = fractional_area_latency(win_times, data, criterion, boundary, is_positive)
+    
+    return latency

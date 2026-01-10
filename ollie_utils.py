@@ -666,7 +666,7 @@ def load_and_create_epochs(_erp_dir, _task, to_detrend, _task_variables, sid):
     _fs = bin1_dict['fs']
 
     # Note: Manually setting channel names since they're fixed. 
-    _channel_names = ['Fp1', 'Fz', 'FCz', 'Cz', 'CPz', 'Pz', 'O1']
+    _channel_names = ['Fp1', 'Fz', 'FCz', 'Cz', 'CPz', 'Pz', 'O1', 'TP10']
     _channels = {ch_name: i for i, ch_name in enumerate(_channel_names)}
     
     _bin1_cy = bin1_dict['bin_data'][:, :, cy_ch_ixs]

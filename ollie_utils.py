@@ -514,7 +514,9 @@ def load_erps(in_dir, task, trial_type, to_detrend=False, sid=None):
     elif to_detrend:
         files = [filename for filename in os.listdir(in_dir) if (f'{search_pattern}_detrended' in filename)]
 
-    assert(len(files) > 0)
+    if (len(files) == 0):
+        print(f'Search Pattern: {search_pattern}')
+        assert(len(files) > 0)
     # Load in each of the erps per subject into two unique lists per-condition
     # Note: we will keep track of which trial is contributed by which subject below
     erps = []
@@ -570,13 +572,14 @@ def load_erps_by_subject(in_dir, task, trial_type, to_detrend=False):
     return erp_by_sid
 
 class Epochs:
-    def __init__(self, sid, task, times, bin1_cy, bin2_cy, bin1_bv, bin2_bv, fs, bin1_events, bin2_events, channels, task_variables, bin1_onset_times, bin2_onset_times):
+    def __init__(self, sid, task, times, bin1_cy, bin2_cy, bin1_bv, bin2_bv, fs, bin1_events, bin2_events, channels, task_variables, bin1_onset_times, bin2_onset_times, detrended):
         self.sid = sid
         self.task = task
         self.times = times
         self.fs = fs
         self.task_variables = task_variables
         self.channels = channels
+        self.detrended = detrended
         self.dims = '(n_trials × n_times × n_channels)' # just so I can always remember easily with a quick print
         
         # EEG Data
@@ -625,14 +628,33 @@ class Epochs:
         v = vars(self)
         print(f'ERP Object members: {v.keys()}')
 
-def load_and_create_epochs(in_dir, task, to_detrend, _task_variables, sid):
+    def quick_plot(self, trial_ix, channel_name):
+        ch_ix = self.channels[channel_name]
+
+        _, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 4), sharex=False)
+        ax1.plot(self.times, self.bin1_cy[trial_ix, :, ch_ix], label=f'{self.bin1_label}')
+        ax1.plot(self.times, self.bin2_cy[trial_ix, :, ch_ix], label=f'{self.bin2_label}')
+        ax1.set_title('Cyton')
+        ax2.plot(self.times, self.bin1_bv[trial_ix, :, ch_ix], label=f'{self.bin1_label}')
+        ax2.plot(self.times, self.bin2_bv[trial_ix, :, ch_ix], label=f'{self.bin2_label}')
+        ax2.set_title('BrainAmp')
+        plt.suptitle(f'SID: {self.sid}, {self.task} at {channel_name}. Trial #{trial_ix}. Detrended: {self.detrended}')
+        plt.legend()
+        plt.ylabel('Amplitude (µV)')
+        plt.xlabel('Times (ms)')
+        plt.tight_layout()
+       
+
+
+def load_and_create_epochs(_erp_dir, _task, to_detrend, _task_variables, sid):
     bin1_file_suffix = _task_variables['bin1_file_suffix']
     bin2_file_suffix = _task_variables['bin2_file_suffix']
     
     
     # Single-subject mode
-    bin1_dict, _, _ = load_erps(in_dir, task, bin1_file_suffix, to_detrend, sid=sid)
-    bin2_dict, _, _ = load_erps(in_dir, task, bin2_file_suffix, to_detrend, sid=sid)
+    _in_dir = f'{_erp_dir}{_task}/'
+    bin1_dict, _, _ = load_erps(_in_dir, _task, bin1_file_suffix, to_detrend, sid=sid)
+    bin2_dict, _, _ = load_erps(_in_dir, _task, bin2_file_suffix, to_detrend, sid=sid)
     
     bin1_dict = bin1_dict[0]
     bin2_dict = bin2_dict[0]
@@ -642,7 +664,10 @@ def load_and_create_epochs(in_dir, task, to_detrend, _task_variables, sid):
     
     _times = bin1_dict['bin_times']
     _fs = bin1_dict['fs']
-    _channels = bin1_dict['channels']
+
+    # Note: Manually setting channel names since they're fixed. 
+    _channel_names = ['Fp1', 'Fz', 'FCz', 'Cz', 'CPz', 'Pz', 'O1']
+    _channels = {ch_name: i for i, ch_name in enumerate(_channel_names)}
     
     _bin1_cy = bin1_dict['bin_data'][:, :, cy_ch_ixs]
     _bin1_bv = bin1_dict['bin_data'][:, :, bv_ch_ixs]
@@ -654,7 +679,7 @@ def load_and_create_epochs(in_dir, task, to_detrend, _task_variables, sid):
     _bin1_onset_times = bin1_dict['onset_times']
     _bin2_onset_times = bin2_dict['onset_times']
 
-    return Epochs(sid, task, _times, _bin1_cy, _bin2_cy, _bin1_bv, _bin2_bv, _fs, _bin1_events, _bin2_events, _channels, _task_variables, _bin1_onset_times, _bin2_onset_times)
+    return Epochs(sid, _task, _times, _bin1_cy, _bin2_cy, _bin1_bv, _bin2_bv, _fs, _bin1_events, _bin2_events, _channels, _task_variables, _bin1_onset_times, _bin2_onset_times, to_detrend)
 
 def find_first_crossing(times, waveform, threshold, is_positive=True):
     # Expect 1D data

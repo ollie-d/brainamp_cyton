@@ -643,7 +643,34 @@ class Epochs:
         plt.ylabel('Amplitude (µV)')
         plt.xlabel('Times (ms)')
         plt.tight_layout()
-       
+    
+    def subepoch_channel(self, epoch_s, epoch_e, channel_name):
+        assert(epoch_s < epoch_e)
+        assert(epoch_s >= self.times[0])
+        assert(epoch_e <= self.times[-1])
+        assert(channel_name in list(self.channels.keys()))
+
+        _channel_ix = self.channels[channel_name]
+        _time_ixs = np.where((self.times >= epoch_s) & (self.times < epoch_e))[0]
+        
+        _bin1_bv = self.bin1_bv[:, _time_ixs, _channel_ix]
+        _bin2_bv = self.bin2_bv[:, _time_ixs, _channel_ix]
+        _bin1_cy = self.bin1_cy[:, _time_ixs, _channel_ix]
+        _bin2_cy = self.bin2_cy[:, _time_ixs, _channel_ix]
+
+        return {'bin1_bv': _bin1_bv, 'bin2_bv': _bin2_bv, 'bin1_cy': _bin1_cy, 'bin2_cy': _bin2_cy}
+
+    def windowed_means_channel(self, epoch_s, epoch_e, channel_name):
+        # Returns windowed means of timepoints (n_obs, 1)
+        subepoch_dict = self.subepoch_channel(epoch_s, epoch_e, channel_name)
+        
+        _bin1_bv = np.mean(subepoch_dict['bin1_bv'], axis=1)
+        _bin2_bv = np.mean(subepoch_dict['bin2_bv'], axis=1)
+        _bin1_cy = np.mean(subepoch_dict['bin1_cy'], axis=1)
+        _bin2_cy = np.mean(subepoch_dict['bin2_cy'], axis=1)
+        
+        return {'bin1_bv': _bin1_bv, 'bin2_bv': _bin2_bv, 'bin1_cy': _bin1_cy, 'bin2_cy': _bin2_cy}
+        
 
 
 def load_and_create_epochs(_erp_dir, _task, to_detrend, _task_variables, sid):

@@ -628,7 +628,7 @@ class Epochs:
         v = vars(self)
         print(f'ERP Object members: {v.keys()}')
 
-    def quick_plot(self, trial_ix, channel_name):
+    def quick_plot_trial(self, trial_ix, channel_name):
         ch_ix = self.channels[channel_name]
 
         _, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 4), sharex=False)
@@ -643,6 +643,23 @@ class Epochs:
         plt.ylabel('Amplitude (µV)')
         plt.xlabel('Times (ms)')
         plt.tight_layout()
+    
+    def quick_plot_avg(self, channel_name):
+        ch_ix = self.channels[channel_name]
+
+        _, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 4), sharex=False)
+        ax1.plot(self.times, np.mean(self.bin1_cy[:, :, ch_ix], axis=0), label=f'{self.bin1_label}')
+        ax1.plot(self.times, np.mean(self.bin2_cy[:, :, ch_ix], axis=0), label=f'{self.bin2_label}')
+        ax1.set_title('Cyton')
+        ax2.plot(self.times, np.mean(self.bin1_bv[:, :, ch_ix], axis=0), label=f'{self.bin1_label}')
+        ax2.plot(self.times, np.mean(self.bin2_bv[:, :, ch_ix], axis=0), label=f'{self.bin2_label}')
+        ax2.set_title('BrainAmp')
+        plt.suptitle(f'SID: {self.sid}, {self.task} at {channel_name}. Subject Average. Detrended: {self.detrended}')
+        plt.legend()
+        plt.ylabel('Amplitude (µV)')
+        plt.xlabel('Times (ms)')
+        plt.tight_layout()
+
     
     def subepoch_channel(self, epoch_s, epoch_e, channel_name):
         assert(epoch_s < epoch_e)

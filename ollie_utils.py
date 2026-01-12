@@ -605,6 +605,11 @@ class Epochs:
         # Process task variables
         self._assign_task_variables()
 
+        # Set the df values to None until initialized later
+        self.bin1_df = None
+        self.bin2_df = None
+
+
     #TODO: Clean some of these up, there are some redundancies for sure
     def _assign_task_variables(self):
         self.bl_s = self.task_variables['bl_s']
@@ -688,6 +693,83 @@ class Epochs:
         
         return {'bin1_bv': _bin1_bv, 'bin2_bv': _bin2_bv, 'bin1_cy': _bin1_cy, 'bin2_cy': _bin2_cy}
         
+    def initialize_dfs(self):
+        # Make sure they have not been initialized before
+        assert((self.bin1_df is None) and (self.bin2_df is None))
+        
+        bin1_dfs = []
+        bin2_dfs = []
+        
+        for ch in list(self.channels.keys()):
+            wm_dict = self.windowed_means_channel(self.win_s, self.win_e, ch)
+            
+            bin1_data = {
+                'wm_bv': wm_dict['bin1_bv'],
+                'wm_cy': wm_dict['bin1_cy'],
+            }
+            
+            bin2_data = {
+                'wm_bv': wm_dict['bin2_bv'],
+                'wm_cy': wm_dict['bin2_cy'],
+            }
+            
+            # Create the DataFrame
+            bin1_df = pd.DataFrame(bin1_data)
+            bin2_df = pd.DataFrame(bin2_data)
+
+            bin1_n_trials = len(bin1_df)
+            bin2_n_trials = len(bin2_df)
+            
+            bin1_df.insert(loc=0, column='sid', value=self.sid)
+            bin1_df.insert(loc=1, column='ch', value=ch)
+            bin1_df.insert(loc=1, column='bin', value=1)
+            bin1_df.insert(loc=2, column='trial', value=np.arange(bin1_n_trials))
+            
+            bin2_df.insert(loc=0, column='sid', value=self.sid)
+            bin2_df.insert(loc=1, column='ch', value=ch)
+            bin2_df.insert(loc=1, column='bin', value=2)
+            bin2_df.insert(loc=2, column='trial', value=np.arange(bin2_n_trials))
+
+        
+            bin1_dfs.append(bin1_df)
+            bin2_dfs.append(bin2_df)
+        
+        self.bin1_df = pd.concat(bin1_dfs, ignore_index=True)
+        self.bin2_df = pd.concat(bin2_dfs, ignore_index=True)
+    
+    def create_corr_df(self, bin_ix):
+        # Called by `analyze_corr()`
+        assert((bin_ix >= 1) and (bin_ix <= 2))
+        data_bv = self.bin1_bv
+        data_cy = self.bin1_cy
+        
+        if bin_ix == 2:
+            data_bv = self.bin2_bv
+            data_cy = self.bin2_cy
+        
+        assert(data_bv.shape == data_cy.shape)
+        bin_n_trials = data_bv.shape[0]
+        
+        ch_names = list(self.channels.keys())
+
+        bin_corr_dfs = []
+        
+        for ch_ix, ch in enumerate(ch_names):
+            bin_data = {'spear_r2': [], 'spear_p': []}
+            for trial_ix in range(bin_n_trials):
+                r, p = stats.spearmanr(data_bv[trial_ix, :, ch_ix], data_cy[trial_ix, :, ch_ix], alternative='greater')
+                bin_data['spear_r2'].append(r**2)
+                bin_data['spear_p'].append(p)
+        
+            bin_corr_df = pd.DataFrame(bin_data)
+            bin_corr_df.insert(loc=0, column='sid', value=self.sid)
+            bin_corr_df.insert(loc=1, column='ch', value=ch)
+            bin_corr_df.insert(loc=1, column='bin', value=bin_ix)
+            bin_corr_df.insert(loc=2, column='trial', value=np.arange(bin_n_trials))
+        
+            bin_corr_dfs.append(bin_corr_df)
+        
+        return pd.concat(bin_corr_dfs, ignore_index=True)
 
 
 def load_and_create_epochs(_erp_dir, _task, to_detrend, _task_variables, sid):

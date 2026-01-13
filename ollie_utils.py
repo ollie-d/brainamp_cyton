@@ -792,6 +792,10 @@ class Epochs:
         # Add a detrending column
         self.bin1_df.insert(loc=1, column='detrended', value=self.detrended)
         self.bin2_df.insert(loc=1, column='detrended', value=self.detrended)
+
+        # And a task column
+        self.bin1_df.insert(loc=1, column='task', value=self.task)
+        self.bin2_df.insert(loc=1, column='task', value=self.task)
     
     def create_corr_df(self, bin_ix):
         assert((bin_ix >= 1) and (bin_ix <= 2))

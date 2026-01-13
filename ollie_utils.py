@@ -774,9 +774,26 @@ class Epochs:
         
         self.bin1_df = pd.concat(bin1_dfs, ignore_index=True)
         self.bin2_df = pd.concat(bin2_dfs, ignore_index=True)
+
+        # Now that we have the base_dfs, let's add the correlation stats
+        bin1_corr_df = self.create_corr_df(1)
+        bin2_corr_df = self.create_corr_df(2)
+
+        self.bin1_df = pd.merge(self.bin1_df, bin1_corr_df, on=['sid', 'bin', 'trial', 'ch'], how='right')
+        self.bin2_df = pd.merge(self.bin2_df, bin2_corr_df, on=['sid', 'bin', 'trial', 'ch'], how='right')
+
+        # And now the CCA stats
+        bin1_cca_df = self.create_cca_df(1)
+        bin2_cca_df = self.create_cca_df(2)
+
+        self.bin1_df = pd.concat([self.bin1_df, bin1_cca_df], ignore_index=True)
+        self.bin2_df = pd.concat([self.bin2_df, bin2_cca_df], ignore_index=True)
+
+        # Add a detrending column
+        self.bin1_df.insert(loc=1, column='detrended', value=self.detrended)
+        self.bin2_df.insert(loc=1, column='detrended', value=self.detrended)
     
     def create_corr_df(self, bin_ix):
-        # Called by `analyze_corr()`
         assert((bin_ix >= 1) and (bin_ix <= 2))
         data_bv = self.bin1_bv
         data_cy = self.bin1_cy
@@ -810,7 +827,6 @@ class Epochs:
         return pd.concat(bin_corr_dfs, ignore_index=True)
 
     def create_cca_df(self, bin_ix, n_trials_for_avg=10, n_folds=5):
-         # Called by `analyze_corr()`
         assert((bin_ix >= 1) and (bin_ix <= 2))
         data_bv = self.bin1_bv
         data_cy = self.bin1_cy

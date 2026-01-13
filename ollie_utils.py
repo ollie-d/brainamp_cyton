@@ -783,8 +783,8 @@ class Epochs:
         self.bin2_df = pd.merge(self.bin2_df, bin2_corr_df, on=['sid', 'bin', 'trial', 'ch'], how='right')
 
         # And now the CCA stats
-        bin1_cca_df = self.create_cca_df(1)
-        bin2_cca_df = self.create_cca_df(2)
+        bin1_cca_df = self.create_cca_df(1, n_trials_for_avg=3)
+        bin2_cca_df = self.create_cca_df(2, n_trials_for_avg=3)
 
         self.bin1_df = pd.concat([self.bin1_df, bin1_cca_df], ignore_index=True)
         self.bin2_df = pd.concat([self.bin2_df, bin2_cca_df], ignore_index=True)
@@ -810,11 +810,11 @@ class Epochs:
         bin_corr_dfs = []
         
         for ch_ix, ch in enumerate(ch_names):
-            bin_data = {'spear_r2': [], 'spear_p': []}
+            bin_data = {'pearson_r2': [], 'pearson_p': []}
             for trial_ix in range(n_trials):
-                r, p = stats.spearmanr(data_bv[trial_ix, :, ch_ix], data_cy[trial_ix, :, ch_ix], alternative='greater')
-                bin_data['spear_r2'].append(r**2)
-                bin_data['spear_p'].append(p)
+                r, p = stats.pearsonr(data_bv[trial_ix, :, ch_ix], data_cy[trial_ix, :, ch_ix], alternative='greater')
+                bin_data['pearson_r2'].append(r**2)
+                bin_data['pearson_p'].append(p)
         
             bin_corr_df = pd.DataFrame(bin_data)
             bin_corr_df.insert(loc=0, column='sid', value=self.sid)
@@ -841,9 +841,9 @@ class Epochs:
         assert(data_bv.shape == data_cy.shape)
         n_trials = data_bv.shape[0]
 
-        within_trial_stats = {'spear_r2': [], 'spear_p': [], 'wm_cy': [], 'wm_bv': [], 'maape': [], 'mae': []}
+        within_trial_stats = {'pearson_r2': [], 'pearson_p': [], 'wm_cy': [], 'wm_bv': [], 'maape': [], 'mae': []}
         for trial_ix in range(n_trials):
-            within_fold_stats = {'spear_r2': [], 'spear_p': [], 'wm_cy': [], 'wm_bv': [], 'maape': [], 'mae': []}
+            within_fold_stats = {'pearson_r2': [], 'pearson_p': [], 'wm_cy': [], 'wm_bv': [], 'maape': [], 'mae': []}
             for fold in range(n_folds):
                 random_indices = np.array([i for i in range(n_trials) if i != trial_ix])
                 assert(not(trial_ix in random_indices))
@@ -861,18 +861,18 @@ class Epochs:
                 bv_cc = bv_cc.flatten()
                 cy_cc = cy_cc.flatten()
 
-                r, p = stats.spearmanr(bv_cc, cy_cc, alternative='greater')
+                r, p = stats.pearsonr(bv_cc, cy_cc, alternative='greater')
                 within_fold_stats['wm_cy'].append(np.mean(cy_cc[_time_ixs]))
                 within_fold_stats['wm_bv'].append(np.mean(bv_cc[_time_ixs]))
-                within_fold_stats['spear_r2'].append(r**2)
-                within_fold_stats['spear_p'].append(p)
+                within_fold_stats['pearson_r2'].append(r**2)
+                within_fold_stats['pearson_p'].append(p)
                 within_fold_stats['maape'].append(maape(cy_cc, bv_cc))
                 within_fold_stats['mae'].append(mae(cy_cc, bv_cc))
 
             within_trial_stats['wm_cy'].append(np.mean(within_fold_stats['wm_cy']))
             within_trial_stats['wm_bv'].append(np.mean(within_fold_stats['wm_bv']))
-            within_trial_stats['spear_r2'].append(np.mean(within_fold_stats['spear_r2']))
-            within_trial_stats['spear_p'].append(np.mean(within_fold_stats['spear_p']))
+            within_trial_stats['pearson_r2'].append(np.mean(within_fold_stats['pearson_r2']))
+            within_trial_stats['pearson_p'].append(np.mean(within_fold_stats['pearson_p']))
             within_trial_stats['maape'].append(np.mean(within_fold_stats['maape']))
             within_trial_stats['mae'].append(np.mean(within_fold_stats['mae']))
 

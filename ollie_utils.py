@@ -2,6 +2,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import ezbci as ez
 import ezbci2 as ez2
+from sklearn.cross_decomposition import CCA
 from scipy import signal, fft, stats
 import pandas as pd
 import os
@@ -499,6 +500,20 @@ def mae(recorded_signal, ideal_signal):
     # Mean absolute error -- better I believe, to capture oscillatory activity centered at 0
     return np.mean(np.abs(recorded_signal - ideal_signal))
 
+def maape(recorded_signal, ideal_signal):
+    assert(recorded_signal.shape == ideal_signal.shape)
+    assert(len(recorded_signal.shape) == 1)
+    
+    n_obs = recorded_signal.shape[0]
+    thetas = []
+    for obs in range(n_obs):
+        numerator = np.abs(ideal_signal[obs] - recorded_signal[obs])
+        denominator = np.abs(ideal_signal[obs])
+        theta = np.arctan(numerator / denominator)
+        thetas.append(theta)
+
+    return np.sum(thetas) / n_obs
+
 def textbox(xmin, xmax, ymin, ymax, text_y, text):
     plt.vlines([xmin], ymin=ymin, ymax=ymax, color='black', linestyle=(0, (1, 1)), linewidth=1)
     plt.vlines([xmax], ymin=ymin, ymax=ymax, color='black', linestyle=(0, (1, 1)), linewidth=1)
@@ -701,16 +716,39 @@ class Epochs:
         bin2_dfs = []
         
         for ch in list(self.channels.keys()):
+            # Get windowed means
             wm_dict = self.windowed_means_channel(self.win_s, self.win_e, ch)
+            ch_ix = self.channels[ch]
+
+            # Also compute MAAPE and MAE within trial
+            bin1_maapes = []
+            bin1_maes = []
+            for trial_ix in range(self.bin1_bv.shape[0]):
+                trial_bv = self.bin1_bv[trial_ix, :, ch_ix]
+                trial_cy = self.bin1_cy[trial_ix, :, ch_ix]
+                bin1_maapes.append(maape(trial_bv, trial_cy))
+                bin1_maes.append(mae(trial_bv, trial_cy))
+
+            bin2_maapes = []
+            bin2_maes = []
+            for trial_ix in range(self.bin2_bv.shape[0]):
+                trial_bv = self.bin2_bv[trial_ix, :, ch_ix]
+                trial_cy = self.bin2_cy[trial_ix, :, ch_ix]
+                bin2_maapes.append(maape(trial_bv, trial_cy))
+                bin2_maes.append(mae(trial_bv, trial_cy))
             
             bin1_data = {
                 'wm_bv': wm_dict['bin1_bv'],
                 'wm_cy': wm_dict['bin1_cy'],
+                'maape': bin1_maapes,
+                'mae': bin1_maes,
             }
             
             bin2_data = {
                 'wm_bv': wm_dict['bin2_bv'],
                 'wm_cy': wm_dict['bin2_cy'],
+                'maape': bin2_maapes,
+                'mae': bin2_maes,
             }
             
             # Create the DataFrame
@@ -748,7 +786,7 @@ class Epochs:
             data_cy = self.bin2_cy
         
         assert(data_bv.shape == data_cy.shape)
-        bin_n_trials = data_bv.shape[0]
+        n_trials = data_bv.shape[0]
         
         ch_names = list(self.channels.keys())
 
@@ -756,7 +794,7 @@ class Epochs:
         
         for ch_ix, ch in enumerate(ch_names):
             bin_data = {'spear_r2': [], 'spear_p': []}
-            for trial_ix in range(bin_n_trials):
+            for trial_ix in range(n_trials):
                 r, p = stats.spearmanr(data_bv[trial_ix, :, ch_ix], data_cy[trial_ix, :, ch_ix], alternative='greater')
                 bin_data['spear_r2'].append(r**2)
                 bin_data['spear_p'].append(p)
@@ -765,11 +803,73 @@ class Epochs:
             bin_corr_df.insert(loc=0, column='sid', value=self.sid)
             bin_corr_df.insert(loc=1, column='ch', value=ch)
             bin_corr_df.insert(loc=1, column='bin', value=bin_ix)
-            bin_corr_df.insert(loc=2, column='trial', value=np.arange(bin_n_trials))
+            bin_corr_df.insert(loc=2, column='trial', value=np.arange(n_trials))
         
             bin_corr_dfs.append(bin_corr_df)
         
         return pd.concat(bin_corr_dfs, ignore_index=True)
+
+    def create_cca_df(self, bin_ix, n_trials_for_avg=10, n_folds=5):
+         # Called by `analyze_corr()`
+        assert((bin_ix >= 1) and (bin_ix <= 2))
+        data_bv = self.bin1_bv
+        data_cy = self.bin1_cy
+        
+        if bin_ix == 2:
+            data_bv = self.bin2_bv
+            data_cy = self.bin2_cy
+        
+
+        _time_ixs = np.where((self.times >= self.win_s) & (self.times < self.win_e))[0]
+
+        assert(data_bv.shape == data_cy.shape)
+        n_trials = data_bv.shape[0]
+
+        within_trial_stats = {'spear_r2': [], 'spear_p': [], 'wm_cy': [], 'wm_bv': [], 'maape': [], 'mae': []}
+        for trial_ix in range(n_trials):
+            within_fold_stats = {'spear_r2': [], 'spear_p': [], 'wm_cy': [], 'wm_bv': [], 'maape': [], 'mae': []}
+            for fold in range(n_folds):
+                random_indices = np.array([i for i in range(n_trials) if i != trial_ix])
+                assert(not(trial_ix in random_indices))
+                np.random.shuffle(random_indices)
+                avg_bv = np.mean(data_bv[random_indices[:n_trials_for_avg], :, :], axis=0)
+                avg_cy = np.mean(data_cy[random_indices[:n_trials_for_avg], :, :], axis=0)
+                
+                cca = CCA(n_components=1, max_iter=2000)
+                cca = cca.fit(avg_bv, avg_cy)
+                
+                bv_cc, cy_cc = cca.transform(data_bv[trial_ix, :, :], data_cy[trial_ix, :, :])
+                assert(len(cy_cc) == data_cy.shape[1])
+                assert(cy_cc.shape == bv_cc.shape)
+
+                bv_cc = bv_cc.flatten()
+                cy_cc = cy_cc.flatten()
+
+                r, p = stats.spearmanr(bv_cc, cy_cc, alternative='greater')
+                within_fold_stats['wm_cy'].append(np.mean(cy_cc[_time_ixs]))
+                within_fold_stats['wm_bv'].append(np.mean(bv_cc[_time_ixs]))
+                within_fold_stats['spear_r2'].append(r**2)
+                within_fold_stats['spear_p'].append(p)
+                within_fold_stats['maape'].append(maape(cy_cc, bv_cc))
+                within_fold_stats['mae'].append(mae(cy_cc, bv_cc))
+
+            within_trial_stats['wm_cy'].append(np.mean(within_fold_stats['wm_cy']))
+            within_trial_stats['wm_bv'].append(np.mean(within_fold_stats['wm_bv']))
+            within_trial_stats['spear_r2'].append(np.mean(within_fold_stats['spear_r2']))
+            within_trial_stats['spear_p'].append(np.mean(within_fold_stats['spear_p']))
+            within_trial_stats['maape'].append(np.mean(within_fold_stats['maape']))
+            within_trial_stats['mae'].append(np.mean(within_fold_stats['mae']))
+
+        bin_cca_df = pd.DataFrame(within_trial_stats)
+        bin_cca_df.insert(loc=0, column='sid', value=self.sid)
+        bin_cca_df.insert(loc=1, column='ch', value='CCA')
+        bin_cca_df.insert(loc=1, column='bin', value=bin_ix)
+        bin_cca_df.insert(loc=2, column='trial', value=np.arange(n_trials))
+
+        return bin_cca_df
+
+
+
 
 
 def load_and_create_epochs(_erp_dir, _task, to_detrend, _task_variables, sid):

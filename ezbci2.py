@@ -233,13 +233,16 @@ def epoch(EEG, epoch_s, epoch_e, event):
     
     # Epoch should be epochs x samples x channels
     erp = np.zeros((len(onsets_ix), e_ix-s_ix, EEG['eeg_data'].shape[1]))
+    onset_times = []
     for i in range(len(onsets_ix)):
         t0 = onsets_ix[i]
+        onset_times.append(t0)
         erp[i, :, :] = EEG['eeg_data'][s_ix+t0:t0+e_ix, :]
         
     # Generate times and an ERP dict to return
     ERP = {'bin_data': erp,
            'bin_times': np.arange(epoch_s, epoch_e, (1000 / EEG['fs'])),
+           'onset_times': onset_times,
            'events': np.array(mrks)[events_ix],
            'fs': EEG['fs'],
            'channels': EEG['channels'],

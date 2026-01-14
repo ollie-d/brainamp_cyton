@@ -993,7 +993,7 @@ def align_epochs_to_photosensor(ERP, photo_ch_ix=17):
         if len(np.where(photo==1)[0]) == 0:
             # Drop trial if photosensor onset is not found
             n_dropped_trials += 1
-            print(f'    Trial {trial_ix} dropped due to no photosensor onset detected.')
+            print(f'      Trial {trial_ix} dropped due to no photosensor onset detected.')
             continue
         
         onset_ix = np.where(photo==1)[0][0] # get first 1 as onset
@@ -1079,3 +1079,13 @@ def align_epochs_to_photosensor(ERP, photo_ch_ix=17):
     _ERP['bin_times'] = final_times[0, :]
      
     return _ERP
+
+def get_lag(x, y):
+    assert(len(x.shape) == 1)
+    assert(len(y.shape) == 1)
+
+    correlation = signal.correlate(x, y, mode='full')
+    lags = signal.correlation_lags(x.size, y.size, mode='full')
+    lag = lags[np.argmax(correlation)]
+
+    return lag

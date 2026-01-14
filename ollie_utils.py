@@ -970,3 +970,112 @@ def get_component_latency(times, data, window_start, window_end, criterion=0.5, 
     latency = fractional_area_latency(win_times, data, criterion, boundary, is_positive)
     
     return latency
+
+def align_epochs_to_photosensor(ERP, photo_ch_ix=17):
+    # One forgets the nuisances of data alignment only ever briefly.
+    
+    # Find the onset_ix (perfect alignment would be 0)
+    n_trials, n_times, n_chs = ERP['bin_data'].shape
+    _times = ERP['bin_times']
+    fs = ERP['fs']
+    dt_ms = np.round(1000. / fs).astype(int)
+
+    trial_data = []
+    bin_times_data = []
+    bin_times_mins = []
+    bin_times_maxs = []
+    n_dropped_trials = 0
+    
+    for trial_ix in range(n_trials):
+        times = copy.deepcopy(_times)
+        photo = ERP['bin_data'][trial_ix, :, photo_ch_ix]
+        
+        if len(np.where(photo==1)[0]) == 0:
+            # Drop trial if photosensor onset is not found
+            n_dropped_trials += 1
+            print(f'    Trial {trial_ix} dropped due to no photosensor onset detected.')
+            continue
+        
+        onset_ix = np.where(photo==1)[0][0] # get first 1 as onset
+        onset_time = times[onset_ix]
+        data = copy.deepcopy(ERP['bin_data'][trial_ix, :, :])
+        
+        if onset_time == 0:
+            trial_data.append(data)
+            bin_times_data.append(times)
+            bin_times_mins.append(times[0])
+            bin_times_maxs.append(times[-1])
+            continue
+        
+        # Note that this requires some fudge time that will be corrected 
+        # after all trials have been processed.
+        # If a second alignment between recordings is to be conducted after,
+        # make sure the fudge time is sufficiently large.
+        onset_time_sample_offset = np.round(onset_time / dt_ms).astype(int)
+        
+        if onset_time_sample_offset > 0:
+            # Remove time from the front, and data from the back
+            data = data[onset_time_sample_offset:, :]
+            times = times[0:-onset_time_sample_offset:]
+        elif onset_time_sample_offset < 0:
+            # Remove data from the front, and time from the back
+            data = data[0:-onset_time_sample_offset, :]
+            times = times[onset_time_sample_offset:]
+
+        # Re-compute to guarantee the alignment worked properly
+        photo = data[:, photo_ch_ix]
+        onset_ix = np.where(photo==1)[0][0] # get first 1 as onset
+        onset_time = times[onset_ix]
+
+        if times[onset_ix] != 0:
+            print(f'Onset time is {times[onset_ix]} (not zero)')
+            assert(False)
+
+        trial_data.append(data)
+        bin_times_data.append(times)
+        bin_times_mins.append(times[0])
+        bin_times_maxs.append(times[-1])
+
+    # Let's compute our temporal bounds
+    time_s = None
+    time_e = None
+    bin_times_mins = np.array(bin_times_mins)
+    bin_times_maxs = np.array(bin_times_maxs)
+    
+    if np.all(bin_times_mins < 0):
+        time_s = max(bin_times_mins)
+    elif np.all(bin_times_mins > 0):
+        time_s = min(bin_times_mins)
+    else:
+        assert(False)
+
+    if np.all(bin_times_maxs < 0):
+        time_e = max(bin_times_maxs)
+    elif np.all(bin_times_maxs > 0):
+        time_e = min(bin_times_maxs)
+    else:
+        assert(False)
+    
+    assert((time_s is not None) and (time_e is not None))
+
+    # Now let's trim each trial
+    final_times = [] # we'll save and check as a final safety
+    final_trials = []
+    for times, data in zip(bin_times_data, trial_data):
+        epoch_s_ix = np.where(times == time_s)[0][0]
+        epoch_e_ix = np.where(times == time_e)[0][0]
+        final_times.append(times[epoch_s_ix:epoch_e_ix])
+        final_trials.append(data[epoch_s_ix:epoch_e_ix, :])
+
+    final_times = np.array(final_times)
+    final_trials = np.concatenate([final_trials])
+
+    # Final checks before returning
+    assert(np.all(final_times[:, 0] == final_times[0, 0]))
+    assert(np.all(final_times[:, -1] == final_times[0, -1]))
+
+    _ERP = copy.deepcopy(ERP)
+    _ERP['bin_data'] = final_trials
+    _ERP['bin_times'] = final_times[0, :]
+     
+    return _ERP

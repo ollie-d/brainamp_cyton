@@ -643,6 +643,10 @@ class Epochs:
         self.y_max = self.task_variables['y_max']
         self.text_label_x = self.task_variables['text_label_x']
         self.text_label_y = self.task_variables['text_label_y']
+
+        assert(self.win_s <= self.epoch_s)
+        assert(self.win_e <= self.epoch_e)
+        assert(self.win_s < self.win_e)
     
     def keys(self):
         v = vars(self)
@@ -697,16 +701,28 @@ class Epochs:
 
         return {'bin1_bv': _bin1_bv, 'bin2_bv': _bin2_bv, 'bin1_cy': _bin1_cy, 'bin2_cy': _bin2_cy}
 
-    def windowed_means_channel(self, epoch_s, epoch_e, channel_name):
+    def windowed_means_channel(self, _epoch_s, _epoch_e, channel_name, return_std=True):
         # Returns windowed means of timepoints (n_obs, 1)
-        subepoch_dict = self.subepoch_channel(epoch_s, epoch_e, channel_name)
+        subepoch_dict = self.subepoch_channel(_epoch_s, _epoch_e, channel_name)
         
         _bin1_bv = np.mean(subepoch_dict['bin1_bv'], axis=1)
         _bin2_bv = np.mean(subepoch_dict['bin2_bv'], axis=1)
         _bin1_cy = np.mean(subepoch_dict['bin1_cy'], axis=1)
         _bin2_cy = np.mean(subepoch_dict['bin2_cy'], axis=1)
+
+        wm_dict = {'bin1_bv': _bin1_bv, 'bin2_bv': _bin2_bv, 'bin1_cy': _bin1_cy, 'bin2_cy': _bin2_cy}
+
+        if return_std:
+            std_bin1_bv = np.std(subepoch_dict['bin1_bv'], axis=1, ddof=1)
+            std_bin2_bv = np.std(subepoch_dict['bin2_bv'], axis=1, ddof=1)
+            std_bin1_cy = np.std(subepoch_dict['bin1_cy'], axis=1, ddof=1)
+            std_bin2_cy = np.std(subepoch_dict['bin2_cy'], axis=1, ddof=1)
+
+            std_dict = {'bin1_bv': std_bin1_bv, 'bin2_bv': std_bin2_bv, 'bin1_cy': std_bin1_cy, 'bin2_cy': std_bin2_cy}
+            
+            return wm_dict, std_dict
         
-        return {'bin1_bv': _bin1_bv, 'bin2_bv': _bin2_bv, 'bin1_cy': _bin1_cy, 'bin2_cy': _bin2_cy}
+        return wm_dict
         
     def initialize_dfs(self):
         # Make sure they have not been initialized before
@@ -717,7 +733,7 @@ class Epochs:
         
         for ch in list(self.channels.keys()):
             # Get windowed means
-            wm_dict = self.windowed_means_channel(self.win_s, self.win_e, ch)
+            wm_dict, std_dict = self.windowed_means_channel(self.win_s, self.win_e, ch)
             ch_ix = self.channels[ch]
 
             # Also compute MAAPE and MAE within trial

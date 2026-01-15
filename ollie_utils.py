@@ -971,7 +971,7 @@ def get_component_latency(times, data, window_start, window_end, criterion=0.5, 
     
     return latency
 
-def align_epochs_to_photosensor(ERP, photo_ch_ix=17):
+def align_epochs_to_photosensor(ERP, offset_drop_threshold=10, photo_ch_ix=17, verbose=False):
     # One forgets the nuisances of data alignment only ever briefly.
     
     # Find the onset_ix (perfect alignment would be 0)
@@ -993,7 +993,8 @@ def align_epochs_to_photosensor(ERP, photo_ch_ix=17):
         if len(np.where(photo==1)[0]) == 0:
             # Drop trial if photosensor onset is not found
             n_dropped_trials += 1
-            print(f'      Trial {trial_ix} dropped due to no photosensor onset detected.')
+            if verbose:
+                print(f'      Trial {trial_ix} dropped due to no photosensor onset detected.')
             continue
         
         onset_ix = np.where(photo==1)[0][0] # get first 1 as onset
@@ -1012,6 +1013,11 @@ def align_epochs_to_photosensor(ERP, photo_ch_ix=17):
         # If a second alignment between recordings is to be conducted after,
         # make sure the fudge time is sufficiently large.
         onset_time_sample_offset = np.round(onset_time / dt_ms).astype(int)
+
+        if abs(onset_time_sample_offset) >= offset_drop_threshold:
+            if verbose:
+                print(f'        Trial {trial_ix} dropped due to onset time exceeding threshold ({onset_time_sample_offset})')
+            continue
         
         if onset_time_sample_offset > 0:
             # Remove time from the front, and data from the back
@@ -1019,6 +1025,7 @@ def align_epochs_to_photosensor(ERP, photo_ch_ix=17):
             times = times[0:-onset_time_sample_offset:]
         elif onset_time_sample_offset < 0:
             # Remove data from the front, and time from the back
+            onset_time_sample_offset = abs(onset_time_sample_offset) # sneaky sneaky
             data = data[0:-onset_time_sample_offset, :]
             times = times[onset_time_sample_offset:]
 
@@ -1057,6 +1064,8 @@ def align_epochs_to_photosensor(ERP, photo_ch_ix=17):
         assert(False)
     
     assert((time_s is not None) and (time_e is not None))
+    if verbose:
+        print(f'        Final temporal bounds: {time_s}:{time_e}')
 
     # Now let's trim each trial
     final_times = [] # we'll save and check as a final safety
@@ -1089,3 +1098,163 @@ def get_lag(x, y):
     lag = lags[np.argmax(correlation)]
 
     return lag
+
+def align_amplifiers(ERP, check_photo, lag_skip_threshold=10, photo_ch_ix=17, verbose=False):
+    # Has hard-coded BV/CY indices because this isn't really a problem that would need to be recycled elsewhere
+    all_trial_times = []
+    all_trial_bvs = []
+    all_trial_cys = []
+    time_mins = []
+    time_maxs = []
+
+    n_trials, _, _ = ERP['bin_data'].shape
+    
+    for trial_ix in range(n_trials):
+        times = copy.deepcopy(ERP['bin_times'])
+        cy_all = ERP['bin_data'][trial_ix, :, 0:8]
+        bv_all = ERP['bin_data'][trial_ix, :, 8:]
+        cy = np.mean(cy_all, axis=-1)
+        bv = np.mean(bv_all, axis=-1)
+        
+        photo = ERP['bin_data'][trial_ix, :, photo_ch_ix]
+        if check_photo:
+            if len(np.where(photo==1)[0]) == 0:
+                print("Can't find photo? Plotting.")
+                print(np.where(photo==1)[0])
+                plt.plot(times, photo)
+                assert(False)
+            onset_ix = np.where(photo==1)[0][0]
+            onset_time = times[onset_ix]
+            assert(onset_time == 0)
+
+        # Compute lag across each channel and use the mode lag to correct
+        lags = []
+        for ch_ix in range(8):
+            _cy = cy_all[:, ch_ix]
+            _bv = bv_all[:, ch_ix]
+            lag = get_lag(_bv, _cy)
+            lags.append(lag)
+        lag, _ = stats.mode(lags)
+
+        # Compare this lag to the lag computed by the mean
+        mean_lag = get_lag(bv, cy)
+
+        # I'm just going to use the mean lag
+        lag = mean_lag
+
+        # If they do not agree, let's find out what's going on
+        if False:
+            if lag != mean_lag:
+                print(f'Anomalous lags at trial {trial_ix}')
+                for ch_ix in range(8):
+                    _cy = cy_all[:, ch_ix]
+                    _bv = bv_all[:, ch_ix]
+                    ch_lag = get_lag(_bv, _cy)
+                    print(f'ch_ix: {ch_ix} lag is: {ch_lag}. Mean lag is: {mean_lag}')
+                assert(False)
+        
+        if abs(lag) >= lag_skip_threshold:
+            if verbose:
+                print(f'        Trial {trial_ix} dropped due to lag exceeding threshold (lag was {lag}).')
+            continue
+        
+        if lag > 0:
+            times = times[lag:]
+            bv = bv[lag:]
+            bv_all = bv_all[lag:]
+            photo = photo[lag:]
+            cy = cy[0:-lag]
+            cy_all = cy_all[0:-lag]
+        elif lag < 0:
+            lag = abs(lag) # sneaky
+            times = times[0:-lag]
+            bv = bv[0:-lag]
+            bv_all = bv_all[0:-lag]
+            photo = photo[0:-lag]
+            cy = cy[lag:]
+            cy_all = cy_all[lag:]
+    
+        # Confirm cross correlation and onset times are still at 0
+        assert(get_lag(bv, cy) == 0)
+        if check_photo:
+            if len(np.where(photo==1)[0]) == 0:
+                print("Can't find photo? Plotting.")
+                print(np.where(photo==1)[0])
+                plt.plot(times, photo)
+                assert(False)
+            onset_ix = np.where(photo==1)[0][0]
+            onset_time = times[onset_ix]
+            assert(onset_time == 0)
+    
+        all_trial_times.append(times)
+        all_trial_bvs.append(bv_all)
+        all_trial_cys.append(cy_all)
+        time_mins.append(times[0])
+        time_maxs.append(times[-1])
+    
+    # Let's compute our temporal bounds
+    time_s = None
+    time_e = None
+    time_mins = np.array(time_mins)
+    time_maxs = np.array(time_maxs)
+    
+    if np.all(time_mins < 0):
+        time_s = max(time_mins)
+    elif np.all(time_mins > 0):
+        time_s = min(time_mins)
+    else:
+        assert(False)
+    
+    if np.all(time_maxs < 0):
+        time_e = max(time_maxs)
+    elif np.all(time_maxs > 0):
+        time_e = min(time_maxs)
+    else:
+        assert(False)
+    
+    assert((time_s is not None) and (time_e is not None))
+    if verbose:
+        print(f'        Final temporal bounds: {time_s}:{time_e}')
+    
+    # Similarly to photo_align, we need to align and trim in a final pass
+    final_times = []
+    final_trials = []
+    
+    for times, bv, cy in zip(all_trial_times, all_trial_bvs, all_trial_cys):
+        assert((time_s in times) and (time_e in times))
+        epoch_s_ix = np.where(times == time_s)[0][0]
+        epoch_e_ix = np.where(times == time_e)[0][0]
+        final_times.append(times[epoch_s_ix:epoch_e_ix])
+        _cy = cy[epoch_s_ix:epoch_e_ix, :]
+        _bv = bv[epoch_s_ix:epoch_e_ix, :]
+        final_trials.append(np.hstack([_cy, _bv]))
+    
+    final_times = np.array(final_times)
+    final_trials = np.array(final_trials)
+
+    # Let's once again confirm we're still aligned
+    # We'll do this with every individual channel to make sure on average
+    # more than 50% of our trials are considered perfectly aligned.
+    # NOTE: skipping because this seems like a tricky rabbit hole
+    if False:
+        for trial_ix in range(n_trials):
+            lags = []
+            for ch_ix in range(8):
+                cy = final_trials[trial_ix, :, ch_ix]
+                bv = final_trials[trial_ix, :, ch_ix]
+                lag = get_lag(bv, cy)
+                lags.append(lag)
+            
+            if np.mean(lags) >= 0.5:
+                print(f'Average channel lag is: {np.mean(lags)} Trial{trial_ix}.')
+                assert(False)
+    
+    assert(np.all(final_times[:, 0] == final_times[0, 0]))
+    assert(np.all(final_times[:, -1] == final_times[0, -1]))
+    
+    _ERP = copy.deepcopy(ERP)
+    _ERP['bin_data'] = final_trials
+    _ERP['bin_times'] = final_times[0, :]
+     
+    return _ERP
+

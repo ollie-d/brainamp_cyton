@@ -644,7 +644,7 @@ class Epochs:
         self.text_label_x = self.task_variables['text_label_x']
         self.text_label_y = self.task_variables['text_label_y']
 
-        assert(self.win_s <= self.epoch_s)
+        assert(self.win_s >= self.epoch_s)
         assert(self.win_e <= self.epoch_e)
         assert(self.win_s < self.win_e)
     
@@ -756,6 +756,8 @@ class Epochs:
             bin1_data = {
                 'wm_bv': wm_dict['bin1_bv'],
                 'wm_cy': wm_dict['bin1_cy'],
+                'std_bv': std_dict['bin1_bv'],
+                'std_cy': std_dict['bin1_cy'],
                 'maape': bin1_maapes,
                 'mae': bin1_maes,
             }
@@ -763,6 +765,8 @@ class Epochs:
             bin2_data = {
                 'wm_bv': wm_dict['bin2_bv'],
                 'wm_cy': wm_dict['bin2_cy'],
+                'std_bv': std_dict['bin2_bv'],
+                'std_cy': std_dict['bin2_cy'],
                 'maape': bin2_maapes,
                 'mae': bin2_maes,
             }
@@ -861,9 +865,9 @@ class Epochs:
         assert(data_bv.shape == data_cy.shape)
         n_trials = data_bv.shape[0]
 
-        within_trial_stats = {'pearson_r2': [], 'pearson_p': [], 'wm_cy': [], 'wm_bv': [], 'maape': [], 'mae': []}
+        within_trial_stats = {'pearson_r2': [], 'pearson_p': [], 'wm_cy': [], 'wm_bv': [], 'std_bv': [], 'std_cy': [], 'maape': [], 'mae': []}
         for trial_ix in range(n_trials):
-            within_fold_stats = {'pearson_r2': [], 'pearson_p': [], 'wm_cy': [], 'wm_bv': [], 'maape': [], 'mae': []}
+            within_fold_stats = {'pearson_r2': [], 'pearson_p': [], 'wm_cy': [], 'wm_bv': [], 'std_bv': [], 'std_cy': [], 'maape': [], 'mae': []}
             for fold in range(n_folds):
                 random_indices = np.array([i for i in range(n_trials) if i != trial_ix])
                 assert(not(trial_ix in random_indices))
@@ -884,6 +888,8 @@ class Epochs:
                 r, p = stats.pearsonr(bv_cc, cy_cc, alternative='greater')
                 within_fold_stats['wm_cy'].append(np.mean(cy_cc[_time_ixs]))
                 within_fold_stats['wm_bv'].append(np.mean(bv_cc[_time_ixs]))
+                within_fold_stats['std_cy'].append(np.std(cy_cc[_time_ixs], ddof=1))
+                within_fold_stats['std_bv'].append(np.std(bv_cc[_time_ixs], ddof=1))
                 within_fold_stats['pearson_r2'].append(r**2)
                 within_fold_stats['pearson_p'].append(p)
                 within_fold_stats['maape'].append(maape(cy_cc, bv_cc))
@@ -891,6 +897,8 @@ class Epochs:
 
             within_trial_stats['wm_cy'].append(np.mean(within_fold_stats['wm_cy']))
             within_trial_stats['wm_bv'].append(np.mean(within_fold_stats['wm_bv']))
+            within_trial_stats['std_cy'].append(np.mean(within_fold_stats['std_cy']))
+            within_trial_stats['std_bv'].append(np.mean(within_fold_stats['std_bv']))
             within_trial_stats['pearson_r2'].append(np.mean(within_fold_stats['pearson_r2']))
             within_trial_stats['pearson_p'].append(np.mean(within_fold_stats['pearson_p']))
             within_trial_stats['maape'].append(np.mean(within_fold_stats['maape']))

@@ -1,13 +1,12 @@
 """
 Hierarchical Split Violin Plot Generator
 =========================================
-Creates a custom violin plot with nested splits:
-  [bin1_dark|bin1_light]  [bin2_dark|bin2_light]
-  [subtick1_sid1]          [subtick2_sid1]
-         [tick_sid1]
+Creates a custom violin plot with nested splits with outlines and styled inner marks.
 
-Author: Custom implementation (split_by + hue coloring)
+Author: Custom implementation (with outlines and styled quartiles)
 Date: 2026
+
+Note: This was generated using Perplexity and verified by [ollie-d]
 """
 
 import numpy as np
@@ -32,22 +31,26 @@ class HierarchicalSplitViolin:
         pair_gap=0.05,
         width=0.35,
         colors=None,
-        alpha=0.7,
+        outline_colors=None,
+        alpha=0.9,
         inner='quart',
         cut=0.0,
         gridsize=100,
         bw_method='scott',
         bw_adjust=1.0,
         clip_to_data=True,
+        legend_labels=None,
     ):
         """
         Parameters
         ----------
         colors : dict, optional
-            Color mapping as {(split_value, hue_value): color_string}
-            Example: {(1, 'bv'): '#1f77b4', (1, 'cy'): '#ff0000', 
-                      (2, 'bv'): '#20b2aa', (2, 'cy'): '#ffc0cb'}
-            If None, uses default blue/orange for each hue level (same across splits).
+            Fill color mapping as {(split_value, hue_value): color_string}
+        outline_colors : dict, optional
+            Outline color mapping as {(split_value, hue_value): color_string}
+            If None, uses colors dict.
+        legend_labels : dict, optional
+            Custom legend labels as {(hue_value, split_value): label_string}
         """
         self.data = data
         self.x = x
@@ -65,6 +68,7 @@ class HierarchicalSplitViolin:
         self.bw_method = bw_method
         self.bw_adjust = bw_adjust
         self.clip_to_data = clip_to_data
+        self.legend_labels = legend_labels if legend_labels is not None else {}
 
         self.x_levels = sorted(data[x].unique())
         self.hue_levels = sorted(data[hue].unique())
@@ -74,9 +78,7 @@ class HierarchicalSplitViolin:
         self.n_hue = len(self.hue_levels)
         self.n_split = len(self.split_levels)
 
-        # Set up colors: keyed by (split_val, hue_val)
         if colors is None:
-            # Default: blue and orange for each hue, same across all split levels
             default_hue_colors = {
                 self.hue_levels[0]: '#1f77b4',
                 self.hue_levels[1]: '#ff7f0e' if len(self.hue_levels) > 1 else '#1f77b4',
@@ -87,6 +89,11 @@ class HierarchicalSplitViolin:
                     colors[(split_val, hue_val)] = default_hue_colors[hue_val]
         
         self.colors = colors
+
+        # Outline colors: default to colors if not specified
+        if outline_colors is None:
+            outline_colors = colors.copy()
+        self.outline_colors = outline_colors
 
     def get_kde(self, values):
         values = values.dropna().values
@@ -150,10 +157,9 @@ class HierarchicalSplitViolin:
                         x_edge = split_pos + density
                         x_center = np.full_like(y_grid, split_pos)
 
-                    # Color lookup: (split_val, hue_val)
-                    color = self.colors[(split_val, hue_val)]
+                    fill_color = self.colors[(split_val, hue_val)]
+                    outline_color = self.outline_colors[(split_val, hue_val)]
                     
-                    # Dark/light based on order of split_levels
                     if split_idx == 0:
                         alpha_use = self.alpha
                         label_suffix = '_dark'
@@ -161,55 +167,72 @@ class HierarchicalSplitViolin:
                         alpha_use = self.alpha * 0.6
                         label_suffix = '_light'
 
+                    # Filled violin with outline
                     self.ax.fill_betweenx(
                         y_grid,
                         x_center,
                         x_edge,
-                        facecolor=color,
-                        edgecolor=color,
-                        linewidth=0.5,
+                        facecolor=fill_color,
+                        edgecolor=outline_color,
+                        linewidth=1.5,
                         alpha=alpha_use,
                     )
 
                     label_key = f"{hue_val}_{split_val}{label_suffix}"
                     if label_key not in legend_handles:
+                        custom_key = (hue_val, split_val)
+                        if custom_key in self.legend_labels:
+                            label_text = self.legend_labels[custom_key]
+                        else:
+                            label_text = f"{hue_val} ({self.split_by}={split_val})"
+                        
                         legend_handles[label_key] = mpatches.Patch(
-                            facecolor=color,
+                            facecolor=fill_color,
                             alpha=alpha_use,
-                            label=f"{hue_val} ({self.split_by}={split_val})",
+                            label=label_text,
                         )
 
                     if self.inner and len(subset) > 0:
-                        self._add_inner(subset, split_pos, side, y_grid, color)
+                        self._add_inner(subset, split_pos, side, y_grid, outline_color)
 
         self._configure_axes()
         self._add_legend(legend_handles)
 
-    def _add_inner(self, values, position, side, y_grid, color):
+    def _add_inner(self, values, position, side, y_grid, outline_color):
         values = values.dropna().values
         if len(values) == 0:
             return
 
-        linewidth = 1.0
+        linewidth = 1.5
 
         if self.inner == 'quart':
-            qs = np.percentile(values, [25, 50, 75])
+            q1, median, q3 = np.percentile(values, [25, 50, 75])
+            qs = [q1, median, q3]
             inner_width = self.width / 4
-            for q in qs:
+            
+            for idx, q in enumerate(qs):
+                # Median = dashed, Q1/Q3 = dotted
+                if idx == 1:  # median
+                    linestyle = '--'
+                else:  # Q1, Q3
+                    linestyle = ':'
+                
                 if side == -1:
                     self.ax.plot(
                         [position - inner_width, position],
                         [q, q],
-                        color=color,
+                        color=outline_color,
                         linewidth=linewidth,
+                        linestyle=linestyle,
                         zorder=10,
                     )
                 else:
                     self.ax.plot(
                         [position, position + inner_width],
                         [q, q],
-                        color=color,
+                        color=outline_color,
                         linewidth=linewidth,
+                        linestyle=linestyle,
                         zorder=10,
                     )
 
@@ -224,19 +247,19 @@ class HierarchicalSplitViolin:
                 self.ax.plot(
                     [position - box_width, position],
                     [whisker_low, whisker_low],
-                    color=color,
+                    color=outline_color,
                     linewidth=linewidth,
                 )
                 self.ax.plot(
                     [position - box_width, position],
                     [whisker_high, whisker_high],
-                    color=color,
+                    color=outline_color,
                     linewidth=linewidth,
                 )
                 self.ax.plot(
                     [position - box_width / 2, position - box_width / 2],
                     [whisker_low, whisker_high],
-                    color=color,
+                    color=outline_color,
                     linewidth=linewidth,
                 )
                 rect = mpatches.Rectangle(
@@ -244,33 +267,34 @@ class HierarchicalSplitViolin:
                     box_width,
                     q3 - q1,
                     fill=False,
-                    edgecolor=color,
+                    edgecolor=outline_color,
                     linewidth=linewidth,
                 )
                 self.ax.add_patch(rect)
                 self.ax.plot(
                     [position - box_width, position],
                     [median, median],
-                    color=color,
+                    color=outline_color,
                     linewidth=linewidth * 2,
+                    linestyle='--',
                 )
             else:
                 self.ax.plot(
                     [position, position + box_width],
                     [whisker_low, whisker_low],
-                    color=color,
+                    color=outline_color,
                     linewidth=linewidth,
                 )
                 self.ax.plot(
                     [position, position + box_width],
                     [whisker_high, whisker_high],
-                    color=color,
+                    color=outline_color,
                     linewidth=linewidth,
                 )
                 self.ax.plot(
                     [position + box_width / 2, position + box_width / 2],
                     [whisker_low, whisker_high],
-                    color=color,
+                    color=outline_color,
                     linewidth=linewidth,
                 )
                 rect = mpatches.Rectangle(
@@ -278,15 +302,16 @@ class HierarchicalSplitViolin:
                     box_width,
                     q3 - q1,
                     fill=False,
-                    edgecolor=color,
+                    edgecolor=outline_color,
                     linewidth=linewidth,
                 )
                 self.ax.add_patch(rect)
                 self.ax.plot(
                     [position, position + box_width],
                     [median, median],
-                    color=color,
+                    color=outline_color,
                     linewidth=linewidth * 2,
+                    linestyle='--',
                 )
 
     def _configure_axes(self):
@@ -314,9 +339,11 @@ def create_hierarchical_split_violin(
     gap=0.1,
     width=0.35,
     colors=None,
+    outline_colors=None,
     cut=0.0,
     bw_adjust=1.0,
     clip_to_data=True,
+    legend_labels=None,
     **kwargs,
 ):
     """
@@ -326,11 +353,13 @@ def create_hierarchical_split_violin(
     ----------
     figsize : tuple or list, optional
         Figure size as (width, height). Only used if ax=None.
-        Default is (12, 6).
     colors : dict, optional
-        Color mapping as {(split_value, hue_value): color_string}
-        Example: {(1, 'bv'): '#1f77b4', (1, 'cy'): '#ff0000',
-                  (2, 'bv'): '#20b2aa', (2, 'cy'): '#ffc0cb'}
+        Fill color mapping as {(split_value, hue_value): color_string}
+    outline_colors : dict, optional
+        Outline color mapping as {(split_value, hue_value): color_string}
+        If None, uses colors dict.
+    legend_labels : dict, optional
+        Custom legend labels as {(hue_value, split_value): label_string}
     """
     if ax is None:
         if figsize is None:
@@ -347,10 +376,76 @@ def create_hierarchical_split_violin(
         gap=gap,
         width=width,
         colors=colors,
+        outline_colors=outline_colors,
         cut=cut,
         bw_adjust=bw_adjust,
         clip_to_data=clip_to_data,
+        legend_labels=legend_labels,
         **kwargs,
     )
     plotter.plot()
     return ax
+
+
+if __name__ == '__main__':
+    np.random.seed(42)
+
+    subjects = [f'S{i}' for i in range(1, 4)]
+    amps = ['bv', 'cy']
+    bin_vals = [1, 2]
+
+    records = []
+    for sid in subjects:
+        for amp in amps:
+            for bin_val in bin_vals:
+                n_samples = 50
+                base_mean = 100 + (0 if amp == 'bv' else 20)
+                base_mean += 5 if bin_val == 2 else 0
+                values = np.random.normal(base_mean, 15, n_samples)
+                for val in values:
+                    records.append(
+                        {'sid': sid, 'amp': amp, 'bin': bin_val, 'wm': val}
+                    )
+
+    df = pd.DataFrame(records)
+
+    colors = {
+        (1, 'bv'): '#1f77b4',
+        (1, 'cy'): '#ff0000',
+        (2, 'bv'): '#20b2aa',
+        (2, 'cy'): '#ffc0cb',
+    }
+
+    outline_colors = {
+        (1, 'bv'): '#000080',      # dark blue
+        (1, 'cy'): '#8b0000',      # dark red
+        (2, 'bv'): '#008b8b',      # dark teal
+        (2, 'cy'): '#8b0a50',      # dark pink
+    }
+
+    legend_labels = {
+        ('bv', 1): 'BV Bin 1',
+        ('cy', 1): 'CY Bin 1',
+        ('bv', 2): 'BV Bin 2',
+        ('cy', 2): 'CY Bin 2',
+    }
+
+    create_hierarchical_split_violin(
+        df,
+        x='sid',
+        y='wm',
+        hue='amp',
+        split_by='bin',
+        gap=0.05,
+        figsize=[16, 8],
+        colors=colors,
+        outline_colors=outline_colors,
+        legend_labels=legend_labels,
+        inner='quart',
+        cut=-3.6,
+        bw_adjust=0.8,
+        clip_to_data=False,
+    )
+
+    plt.tight_layout()
+    plt.show()

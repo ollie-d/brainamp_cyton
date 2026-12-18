@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use the data or code from this repository, please cite the associated research paper below."
+title: "Comparing Simultaneous Scalp EEG Recordings from the OpenBCI Cyton and Brain Products BrainAmp"
+authors:
+  - family-names: "D'Amico"
+    given-names: "Alessandro"
+  - family-names: "de Sa"
+    given-names: "Virginia R"
+preferred-citation:
+  type: article
+  authors:
+    - family-names: "D'Amico"
+      given-names: "Alessandro"
+    - family-names: "de Sa"
+      given-names: "Virginia R"
+  journal: "Sensors"
+  volume: 26
+  issue: 4
+  start: 1153
+  year: 2026
+  title: "Comparing Simultaneous Scalp EEG Recordings from the OpenBCI Cyton and Brain Products BrainAmp"
